@@ -796,6 +796,8 @@
         <div class="pgb-block-body">
           <form method="post" class="pgb-form" id="pgCreateFromMaster">
             <input type="hidden" name="create_mode" value="basic">
+            <div id="pgGeoError" class="pgb-create-note" role="alert"
+                 style="display:none; grid-column:1 / -1; color:#991b1b;"></div>
 
             <div class="pgb-span-3 pgb-stack">
               <label class="pgb-label">State</label>
@@ -1052,44 +1054,62 @@
       lock(el.state,false);
     }
 
+    // Select the actual SHG option, even if the admin master uses another case.
+    const normalizeGeo = value => String(value || '').trim().toLowerCase();
+    const selectGeo = (select, value) => {
+      const target = normalizeGeo(value);
+      if (!target) return false;
+      const options = Array.from(select.options);
+      const match = options.find(opt => opt.value === value)
+        || options.find(opt => opt.value && normalizeGeo(opt.value) === target);
+      if (!match) return false;
+      select.value = match.value;
+      return true;
+    };
+
+    const form = document.getElementById('pgCreateFromMaster');
+    const submitButton = form && form.querySelector('button[type="submit"]');
+    const geoError = $('pgGeoError');
+    let scopeReady = false;
+
+    function showGeoError(message){
+      if (geoError){
+        geoError.textContent = message;
+        geoError.style.display = message ? 'block' : 'none';
+      }
+    }
+
     async function applyScopeDefaults(){
       const scope = await fetchJson('{{ url_for("master_data.shg_scope") }}');
-      if(!scope) return;
+      if(!scope) throw new Error('Unable to load your assigned jurisdiction. Reload the page.');
 
       const role = (scope.role||'').toUpperCase();
+      const required = role === 'BLOCK_ADMIN' ? 3
+        : role === 'DISTRICT_ADMIN' ? 2 : role === 'ADMIN' ? 1 : 0;
+      const levels = [
+        [el.state, scope.state, 'State', onState],
+        [el.district, scope.district, 'District', onDistrict],
+        [el.block, scope.block, 'Block', onBlock]
+      ];
 
-      if(scope.state){
-        el.state.value = scope.state;
-        await onState();
-      }
-      if(scope.district){
-        el.district.value = scope.district;
-        await onDistrict();
-      }
-      if(scope.block){
-        el.block.value = scope.block;
-        await onBlock();
-      }
-
-      if(role === 'BLOCK_ADMIN'){
-        el.state.disabled = true;
-        el.district.disabled = true;
-        el.block.disabled = true;
-      }
-
-      if(role === 'DISTRICT_ADMIN'){
-        el.state.disabled = true;
-        el.district.disabled = true;
-      }
-
-      if(role === 'ADMIN'){
-        el.state.disabled = true;
+      for(let i = 0; i < levels.length; i++){
+        const [select, value, label, loadNext] = levels[i];
+        if(i >= required && !value) break;
+        if(!selectGeo(select, value)){
+          if(i < required){
+            throw new Error(`Assigned ${label.toLowerCase()} (${value || 'not set'}) does not match the SHG Master. Check your jurisdiction mapping.`);
+          }
+          break;
+        }
+        await loadNext();
+        if(i < required) lock(select, true);
       }
     }
 
     async function onState(){
       resetDownstream(1);
       const state = el.state.value;
+      if(!state) return;
       const dists = await fetchJson(`{{ url_for("master_data.shg_districts") }}?state=${encodeURIComponent(state)}`);
       fill(el.district, dists || [], 'Select District');
       lock(el.district,false);
@@ -1099,6 +1119,7 @@
       resetDownstream(2);
       const state = el.state.value;
       const district = el.district.value;
+      if(!state || !district) return;
       const blocks = await fetchJson(`{{ url_for('master_data.shg_blocks') }}?state=${encodeURIComponent(state)}&district=${encodeURIComponent(district)}`);
       fill(el.block, blocks || [], 'Select Block');
       lock(el.block,false);
@@ -1109,6 +1130,7 @@
       const state = el.state.value;
       const district = el.district.value;
       const block = el.block.value;
+      if(!state || !district || !block) return;
       const gps = await fetchJson(`{{ url_for('master_data.shg_gps') }}?state=${encodeURIComponent(state)}&district=${encodeURIComponent(district)}&block=${encodeURIComponent(block)}`);
       fill(el.gp, gps || [], 'Select Gram Panchayat');
       lock(el.gp,false);
@@ -1120,6 +1142,7 @@
       const district = el.district.value;
       const block = el.block.value;
       const gp = el.gp.value;
+      if(!state || !district || !block || !gp) return;
       const villages = await fetchJson(`{{ url_for('master_data.shg_villages') }}?state=${encodeURIComponent(state)}&district=${encodeURIComponent(district)}&block=${encodeURIComponent(block)}&gp=${encodeURIComponent(gp)}`);
       fill(el.village, villages || [], 'Select Village');
       lock(el.village,false);
@@ -1131,18 +1154,27 @@
     if(el.gp) el.gp.addEventListener('change', onGp);
 
     (async function init(){
-      await loadStates();
-      await applyScopeDefaults();
+      if(submitButton) submitButton.disabled = true;
+      try {
+        await loadStates();
+        await applyScopeDefaults();
+        scopeReady = true;
+        if(submitButton) submitButton.disabled = false;
+      } catch(error){
+        Object.values(el).forEach(select => lock(select, true));
+        showGeoError(error.message || 'Unable to load your jurisdiction. Reload the page.');
+      }
     })();
 
-    const form = document.getElementById('pgCreateFromMaster');
     if(form){
-      form.addEventListener('submit', function(){
-        ['shg_state','shg_district','shg_block','shg_gp','shg_village']
-          .forEach(id => {
-            const e = document.getElementById(id);
-            if(e) e.disabled = false;
-          });
+      form.addEventListener('submit', function(event){
+        if(!scopeReady || Object.values(el).some(select => !select || !select.value)){
+          event.preventDefault();
+          showGeoError('Please complete all geographical fields before creating a PG.');
+          return;
+        }
+        // Locked dropdowns must be included in the submitted form.
+        Object.values(el).forEach(select => lock(select, false));
       });
     }
 

@@ -1012,9 +1012,10 @@
         <div class="pgr-field col-4">
           <label class="pgr-label" id="lblSector">Sector</label>
           <select class="pgr-select" name="sector" required>
-            <option value="" disabled {% if not pg.sector %}selected{% endif %}>Select Sector</option>
-            {% for sector in (sector_options or ['Agri', 'ARDD', 'Fishery']) %}
-              <option value="{{ sector }}" {% if (pg.sector or '') == sector %}selected{% endif %}>{{ sector }}</option>
+            {% set saved_sector = current_sector if current_sector is defined else (pg.sector or '') %}
+            <option value="" disabled {% if not saved_sector or saved_sector not in sector_options %}selected{% endif %}>Select Sector</option>
+            {% for sector in sector_options %}
+              <option value="{{ sector }}" {% if saved_sector == sector %}selected{% endif %}>{{ 'ARDD (Legacy)' if sector == 'ARDD' else sector }}</option>
             {% endfor %}
           </select>
         </div>

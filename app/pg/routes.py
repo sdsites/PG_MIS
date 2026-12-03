@@ -14,7 +14,12 @@ from ..services.audit import log_audit
 from flask import g
 
 
-PG_SECTOR_OPTIONS = ["Agri", "ARDD", "Fishery"]
+from ..sector_options import (
+    PG_SECTOR_OPTIONS, SUPPORTED_PG_SECTORS, LIVESTOCK_SECTORS,
+    ARDD_ACTIVITY_OPTIONS, ARDD_UNIT_OPTIONS,
+    normalize_pg_sector as _normalize_pg_sector,
+    registration_sector_options, livestock_activities, livestock_units,
+)
 AGRI_CROP_OPTIONS = [
     "Arhar", "Ash gourd", "Bhindi", "Bitter gourd", "Black gram",
     "Black pepper", "Bottle gourd", "Brinjal", "Chilli", "Cocumber",
@@ -25,23 +30,7 @@ AGRI_CROP_OPTIONS = [
 AGRI_FFS_MODULE_OPTIONS = [
     "FFS Module 1", "FFS Module 2", "FFS Module 3", "FFS Module 4", "FFS Module 5"
 ]
-ARDD_ACTIVITY_OPTIONS = ["Goatery", "Piggery"]
-ARDD_UNIT_OPTIONS = {
-    "Goatery": ["GPU", "GFU"],
-    "Piggery": ["PPU", "PFU"],
-}
 FISHERY_ACTIVITY_OPTIONS = ["Nursery", "Poli-culture", "Poli Culture high value"]
-
-
-def _normalize_pg_sector(value):
-    raw = str(value or '').strip().lower()
-    mapping = {
-        'agri': 'Agri',
-        'ardd': 'ARDD',
-        'arrd': 'ARDD',
-        'fishery': 'Fishery',
-    }
-    return mapping.get(raw, str(value or '').strip())
 
 
 def _fmt_inr(amount):
@@ -2229,12 +2218,14 @@ def pg_registration(pg_id):
                     })
 
                 pg_payload = _serialize_pg_for_json(pg)
+                pg_payload["sector"] = _normalize_pg_sector(pg.get("sector"))
                 pg_payload["clf_name"] = clf_name
                 pg_payload["CLF"] = clf_name
 
                 return jsonify({
                     "ok": True,
                     "pg": pg_payload,
+                    "sector_options": registration_sector_options(pg.get("sector")),
                     "clf_name": clf_name,
                     "shg_options": _serialize_pg_for_json(shg_options),
                     "selected_shg_keys": _serialize_pg_for_json(selected_shg_keys),
@@ -2259,7 +2250,8 @@ def pg_registration(pg_id):
             selected_shg_keys=selected_shg_keys,
             shg_members=shg_members,
             safe_members=safe_members,
-            sector_options=PG_SECTOR_OPTIONS,
+            sector_options=registration_sector_options(pg.get("sector")),
+            current_sector=_normalize_pg_sector(pg.get("sector")),
             validation=registration_validation,
             validation_status=registration_status,
             validation_remarks=registration_validation.get("remarks") or "",
@@ -2310,8 +2302,20 @@ def pg_registration(pg_id):
             return _error(f"{field_name} is required.", 400)
 
     normalized_sector = _normalize_pg_sector(getv("sector"))
-    if normalized_sector not in PG_SECTOR_OPTIONS:
-        return _error("Sector must be one of: Agri, ARDD, Fishery.", 400)
+    existing_sector = _normalize_pg_sector(pg.get("sector"))
+    if normalized_sector not in registration_sector_options(existing_sector):
+        return _error("Sector must be one of: Agri, Piggery, Goatery, Fishery.", 400)
+
+    # Do not silently reclassify saved livestock loan histories. Existing ARDD
+    # groups remain editable under their original sector until a deliberate
+    # loan/data migration is carried out.
+    if existing_sector and normalized_sector != existing_sector and (
+        existing_sector in LIVESTOCK_SECTORS or normalized_sector in LIVESTOCK_SECTORS
+    ):
+        loan_scope = {"pg_id": {"$in": [pg["_id"], str(pg["_id"])]}}
+        if (db.pg_sector_member_loan_accounts.find_one(loan_scope, {"_id": 1})
+                or db.pg_sector_loan_ledgers.find_one(loan_scope, {"_id": 1})):
+            return _error("Sector cannot be changed because this PG has sector loan history. Contact the administrator for a reviewed migration.", 400)
 
     contact_number = str(getv("contact_number", "")).strip()
     if not contact_number.isdigit():
@@ -2338,6 +2342,18 @@ def pg_registration(pg_id):
 
     if len(member_ids) != len(set(member_ids)):
         return _error("Duplicate members detected.", 400)
+
+    if normalized_sector in ARDD_UNIT_OPTIONS and normalized_sector != existing_sector:
+        selected_refs = member_ids + [ObjectId(mid) for mid in member_ids if ObjectId.is_valid(mid)]
+        for saved in db.pg_members.find({
+            "pg_id": {"$in": [pg["_id"], str(pg["_id"])]},
+            "member_id": {"$in": selected_refs},
+        }, {"ardd_activity": 1, "ardd_unit": 1}):
+            activity = _normalize_pg_sector(saved.get("ardd_activity"))
+            unit = str(saved.get("ardd_unit") or "").strip()
+            if ((activity and activity != normalized_sector)
+                    or (unit and unit not in ARDD_UNIT_OPTIONS[normalized_sector])):
+                return _error(f"Selected members have existing livestock details incompatible with {normalized_sector}. Keep the original sector or resolve the member records first.", 400)
 
     try:
         member_object_ids = [ObjectId(mid) for mid in member_ids]
@@ -2947,6 +2963,10 @@ def pg_members(pg_id):
         if sector_name == "Agri":
             return bool(doc.get("agri_crop") and doc.get("agri_ffs_module"))
 
+        if sector_name in ARDD_UNIT_OPTIONS:
+            return (doc.get("ardd_activity") == sector_name
+                    and doc.get("ardd_unit") in ARDD_UNIT_OPTIONS[sector_name])
+
         if sector_name == "ARDD":
             return bool(doc.get("ardd_activity") and doc.get("ardd_unit"))
 
@@ -3013,11 +3033,16 @@ def pg_members(pg_id):
             if agri_ffs_module not in AGRI_FFS_MODULE_OPTIONS:
                 return _deny("Please select a valid FFS Module.", 400)
 
-        elif current_sector == "ARDD":
-            if ardd_activity not in ARDD_ACTIVITY_OPTIONS:
-                return _deny("Please select a valid ARDD activity.", 400)
+        elif current_sector in LIVESTOCK_SECTORS:
+            if current_sector in ARDD_UNIT_OPTIONS:
+                # The PG sector, not a client-supplied activity, is authoritative.
+                if ardd_activity and _normalize_pg_sector(ardd_activity) != current_sector:
+                    return _deny(f"Activity must match the PG sector: {current_sector}.", 400)
+                ardd_activity = current_sector
+            elif ardd_activity not in ARDD_ACTIVITY_OPTIONS:
+                return _deny("Please select a valid livestock activity.", 400)
             if ardd_unit not in ARDD_UNIT_OPTIONS.get(ardd_activity, []):
-                return _deny("Please select a valid ARDD unit.", 400)
+                return _deny(f"Please select a valid {ardd_activity} unit.", 400)
 
         elif current_sector == "Fishery":
             if fishery_activity not in FISHERY_ACTIVITY_OPTIONS:
@@ -3085,8 +3110,8 @@ def pg_members(pg_id):
 
         update_set["agri_crop"] = agri_crop if current_sector == "Agri" else ""
         update_set["agri_ffs_module"] = agri_ffs_module if current_sector == "Agri" else ""
-        update_set["ardd_activity"] = ardd_activity if current_sector == "ARDD" else ""
-        update_set["ardd_unit"] = ardd_unit if current_sector == "ARDD" else ""
+        update_set["ardd_activity"] = ardd_activity if current_sector in LIVESTOCK_SECTORS else ""
+        update_set["ardd_unit"] = ardd_unit if current_sector in LIVESTOCK_SECTORS else ""
         update_set["fishery_activity"] = fishery_activity if current_sector == "Fishery" else ""
 
         db.pg_members.update_one(
@@ -3189,7 +3214,7 @@ def pg_members(pg_id):
 
             "agri_crop": existing.get("agri_crop") or "",
             "agri_ffs_module": existing.get("agri_ffs_module") or "",
-            "ardd_activity": existing.get("ardd_activity") or "",
+            "ardd_activity": current_sector if current_sector in ARDD_UNIT_OPTIONS else (existing.get("ardd_activity") or ""),
             "ardd_unit": existing.get("ardd_unit") or "",
             "fishery_activity": existing.get("fishery_activity") or "",
         })
@@ -3203,11 +3228,12 @@ def pg_members(pg_id):
                 "sector": current_sector,
             },
             "sector_meta": {
-                "sectors": PG_SECTOR_OPTIONS,
+                "sectors": registration_sector_options(current_sector),
                 "agri_crops": AGRI_CROP_OPTIONS,
                 "agri_ffs_modules": AGRI_FFS_MODULE_OPTIONS,
-                "ardd_activities": ARDD_ACTIVITY_OPTIONS,
-                "ardd_units": ARDD_UNIT_OPTIONS,
+                "ardd_activities": livestock_activities(current_sector),
+                "ardd_units": livestock_units(current_sector),
+                "fixed_livestock_activity": current_sector if current_sector in ARDD_UNIT_OPTIONS else None,
                 "fishery_activities": FISHERY_ACTIVITY_OPTIONS,
             },
             "rows": rows,
@@ -3228,8 +3254,8 @@ def pg_members(pg_id):
         current_sector=current_sector,
         agri_crops=AGRI_CROP_OPTIONS,
         agri_ffs_modules=AGRI_FFS_MODULE_OPTIONS,
-        ardd_activities=ARDD_ACTIVITY_OPTIONS,
-        ardd_unit_options=ARDD_UNIT_OPTIONS,
+        ardd_activities=livestock_activities(current_sector),
+        ardd_unit_options=livestock_units(current_sector),
         fishery_activities=FISHERY_ACTIVITY_OPTIONS,
         validation=member_validation,
         validation_status=member_validation_status,
@@ -4509,13 +4535,17 @@ SECTOR_LEDGER_COLL = "pg_sector_loan_ledgers"
 SECTOR_INTEREST_RATE = {
     "Agri": 0.00375,      # based on Agri sheet pattern
     "Fishery": 0.00275,   # based on Fishery sheet pattern
-    "ARDD": 0.00250,      # based on ARDD sheet pattern
+    "ARDD": 0.00250,      # legacy livestock sheet pattern
+    "Piggery": 0.00250,
+    "Goatery": 0.00250,
 }
 
 SECTOR_MORATORIUM_MONTHS = {
     "Agri": 4,      # first 4 months no repayment
     "Fishery": 1,   # first month no repayment
-    "ARDD": 0,      # ARDD can have multiple loan releases month-wise
+    "ARDD": 0,      # livestock can have multiple loan releases month-wise
+    "Piggery": 0,
+    "Goatery": 0,
 }
 
 
@@ -4803,13 +4833,19 @@ def _sll_member_sector_items(member_doc, sector):
                 "unit": "",
             })
 
-    elif sector == "ARDD":
+    elif sector in LIVESTOCK_SECTORS:
         ardd_activity = (
             member_doc.get("ardd_activity")
             or member_doc.get("activity")
             or member_doc.get("livestock_activity")
             or ""
         )
+
+        if sector in ARDD_UNIT_OPTIONS:
+            # Only a saved membership activity for this sector is eligible.
+            if _normalize_pg_sector(ardd_activity) != sector:
+                return items
+            ardd_activity = sector
 
         ardd_units = []
 
@@ -4824,7 +4860,9 @@ def _sll_member_sector_items(member_doc, sector):
 
         clean_units = []
         for unit in ardd_units:
-            if unit and unit not in clean_units:
+            if unit and unit not in clean_units and (
+                sector == "ARDD" or unit in ARDD_UNIT_OPTIONS[sector]
+            ):
                 clean_units.append(unit)
 
         for unit in clean_units:
@@ -4884,7 +4922,7 @@ def _sll_parse_item_key(sector, item_key):
             "unit": "",
         }
 
-    if sector == "ARDD":
+    if sector in LIVESTOCK_SECTORS:
         if len(parts) >= 3 and parts[0] == "ardd":
             return {
                 "item_key": raw,
@@ -4910,7 +4948,7 @@ def _sll_validate_item_for_member(member_doc, sector, item_key):
     allowed_items = _sll_member_sector_items(member_doc, sector)
     allowed_keys = {x.get("item_key") for x in allowed_items}
 
-    if allowed_keys and item["item_key"] not in allowed_keys:
+    if (allowed_keys or sector in ARDD_UNIT_OPTIONS) and item["item_key"] not in allowed_keys:
         abort(400, "Selected crop/activity/unit is not linked with this member.")
 
     return item
@@ -5540,7 +5578,7 @@ def api_sector_loan_ledger_bootstrap():
 
     sector = _sll_pg_sector(pg_doc)
 
-    if sector not in PG_SECTOR_OPTIONS:
+    if sector not in SUPPORTED_PG_SECTORS:
         return jsonify({
             "ok": False,
             "error": "PG sector is missing or invalid. Please update PG Registration first."
@@ -5576,7 +5614,7 @@ def api_sector_loan_ledger_bootstrap():
             "moratorium_months": SECTOR_MORATORIUM_MONTHS.get(sector, 0),
             "editable_fields": (
                 ["date", "new_loan_amount", "principal_paid", "interest_paid"]
-                if sector == "ARDD"
+                if sector in LIVESTOCK_SECTORS
                 else ["date", "principal_paid", "interest_paid"]
             ),
         },
@@ -5714,7 +5752,7 @@ def api_sector_loan_ledger():
     pg_doc, pg_oid = _sll_load_pg_or_404(db)
     sector = _sll_pg_sector(pg_doc)
 
-    if sector not in PG_SECTOR_OPTIONS:
+    if sector not in SUPPORTED_PG_SECTORS:
         return jsonify({
             "ok": False,
             "error": "PG sector is missing or invalid. Please update PG Registration first."
@@ -9701,6 +9739,8 @@ def clear_active_pg():
     if session.get('role') == 'CADRE_CC':
         session.pop('pg_id', None)
     flash('Active PG cleared.', 'info')
+    if session.get('role') == 'CADRE_CC':
+        return redirect(url_for('reports.cadre_dashboard'))
     return redirect(url_for('reports.hierarchy_dashboard'))
 
 # ============================================================
@@ -10440,7 +10480,7 @@ def validation_review(form_type, pg_id):
 
             if sector_name == "agri":
                 crop_or_activity = doc.get("agri_crop") or ""
-            elif sector_name == "ardd":
+            elif _normalize_pg_sector(sector_name) in LIVESTOCK_SECTORS:
                 activity = doc.get("ardd_activity") or ""
                 unit = doc.get("ardd_unit") or ""
                 crop_or_activity = f"{activity} - {unit}" if activity and unit else (activity or unit)

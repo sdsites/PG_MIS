@@ -19,6 +19,7 @@ from app.services.filter_engine import FilterEngine
 from app.services.report_service import ReportService
 from app.services.kpi_service import KPIService
 from app.utils import safe_objectid
+from app.sector_options import PG_SECTOR_OPTIONS, LIVESTOCK_SECTORS, normalize_pg_sector, sector_query
 from app.services.submissions import submit_to_clf, approve, reject, get_submission
 CADRE_TYPE_OPTIONS = [
     "Pashu Sakhi",
@@ -1813,7 +1814,7 @@ def _state_dashboard_build_details(db, pg_match, pg_ids, detail_key, search_quer
         sector = detail_key.split(":", 1)[1].strip()
 
         q = dict(pg_match)
-        q["sector"] = sector
+        q["sector"] = sector_query(sector)
 
         search_filter = _pg_search_filter()
         if search_filter:
@@ -2343,15 +2344,18 @@ def state_dashboard():
         lakhpati_total = 0
 
       # New State Dashboard KPI groups: PG sector and FFS module distribution
-    sector_options = ["Agri", "ARDD", "Fishery"]
+    sector_options = list(PG_SECTOR_OPTIONS)
+    # Existing ARDD PGs are not automatically split or double-counted.
+    if db.pgs.count_documents({**pg_match, "sector": sector_query("ARDD")}):
+        sector_options.append("ARDD")
     sector_summary = []
 
     for sector in sector_options:
         q = dict(pg_match)
-        q["sector"] = sector
+        q["sector"] = sector_query(sector)
         sector_summary.append({
             "key": sector,
-            "label": sector,
+            "label": "ARDD (Legacy)" if sector == "ARDD" else sector,
             "count": db.pgs.count_documents(q),
             "detail_url": url_for("reports.state_dashboard", detail=f"sector:{sector}"),
         })
@@ -2600,14 +2604,7 @@ def state_dashboard_pg_members(pg_id):
 
     search_query = (request.args.get("q") or "").strip()
 
-    raw_sector = str(pg.get("sector") or "").strip()
-    sector_map = {
-        "agri": "Agri",
-        "ardd": "ARDD",
-        "arrd": "ARDD",
-        "fishery": "Fishery",
-    }
-    current_sector = sector_map.get(raw_sector.lower(), raw_sector)
+    current_sector = normalize_pg_sector(pg.get("sector"))
 
     member_match = {
         "pg_id": pg_obj_id,
@@ -2633,7 +2630,7 @@ def state_dashboard_pg_members(pg_id):
                 {"agri_crop": {"$regex": safe_q, "$options": "i"}},
                 {"agri_ffs_module": {"$regex": safe_q, "$options": "i"}},
             ])
-        elif current_sector == "ARDD":
+        elif current_sector in LIVESTOCK_SECTORS:
             search_fields.extend([
                 {"ardd_activity": {"$regex": safe_q, "$options": "i"}},
                 {"ardd_unit": {"$regex": safe_q, "$options": "i"}},
@@ -2673,7 +2670,7 @@ def state_dashboard_pg_members(pg_id):
             member["agri_crop"] = ""
             member["agri_ffs_module"] = ""
 
-        if current_sector != "ARDD":
+        if current_sector not in LIVESTOCK_SECTORS:
             member["ardd_activity"] = ""
             member["ardd_unit"] = ""
 
@@ -2871,6 +2868,11 @@ def cadre_assigned_pgs():
     pgs = []
     if assigned_ids:
         pgs = list(db.pgs.find({"_id": {"$in": assigned_ids}}).sort("name", 1))
+
+    # Return to the Cadre shell when switching to the assigned PG list.
+    session.pop("active_pg_id", None)
+    session.pop("active_pg_name", None)
+    session.pop("pg_id", None)
 
     return render_template(
         "cadre_assigned_pgs.html",

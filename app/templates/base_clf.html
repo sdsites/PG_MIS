@@ -922,7 +922,8 @@
 
 <body>
 
-  {% set apg = session.get('active_pg_id') %}
+  {% set is_cadre_active = session.get('role') == 'CADRE_CC' %}
+  {% set apg = session.get('active_pg_id') or (session.get('pg_id') if is_cadre_active else none) %}
 
   <div class="app-container">
 
@@ -949,7 +950,7 @@
         <a
           id="brandHome"
           class="header-logo"
-          href="{{ url_for('clf.dashboard') if session.get('role') == 'CLF_ADMIN' else url_for('reports.hierarchy_dashboard') }}"
+          href="{{ url_for('reports.cadre_dashboard') if is_cadre_active else (url_for('clf.dashboard') if session.get('role') == 'CLF_ADMIN' else url_for('reports.hierarchy_dashboard')) }}"
           title="Go to Dashboard"
         >
           <span class="brand-mark">
@@ -1032,7 +1033,7 @@
 
               <strong style="max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ session.get('active_pg_name') or apg }}</strong>
 
-              <a href="{{ url_for('pg.clear_active_pg') }}">Clear</a>
+              <a href="{{ url_for('reports.cadre_dashboard') if is_cadre_active else url_for('pg.clear_active_pg') }}">Clear</a>
 
             {% elif session.get('role') == 'CLF_ADMIN' %}
 
@@ -1062,7 +1063,7 @@
 
         <nav class="sidebar-nav">
 
-          <a class="nav-item {% if request.endpoint in ['reports.hierarchy_dashboard', 'clf.dashboard'] %}active{% endif %}" href="{{ url_for('clf.dashboard') if session.get('role') == 'CLF_ADMIN' else url_for('reports.hierarchy_dashboard') }}">
+          <a class="nav-item {% if request.endpoint in ['reports.hierarchy_dashboard', 'clf.dashboard', 'reports.cadre_dashboard'] %}active{% endif %}" href="{{ url_for('reports.cadre_dashboard') if is_cadre_active else (url_for('clf.dashboard') if session.get('role') == 'CLF_ADMIN' else url_for('reports.hierarchy_dashboard')) }}">
 
             <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 
@@ -1082,7 +1083,7 @@
 
           {% else %}
 
-          <a class="nav-item {% if request.endpoint == 'master_data.manage_pgs' %}active{% endif %}" href="{{ url_for('master_data.manage_pgs') }}">
+          <a class="nav-item {% if request.endpoint == ('reports.cadre_assigned_pgs' if is_cadre_active else 'master_data.manage_pgs') %}active{% endif %}" href="{{ url_for('reports.cadre_assigned_pgs') if is_cadre_active else url_for('master_data.manage_pgs') }}">
 
             <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 
@@ -1410,6 +1411,7 @@
 
 
 
+{% if not is_cadre_active %}
          <a class="nav-item {% if request.endpoint == 'reports.clf_console' %}active{% endif %}" href="{{ url_for('reports.clf_console') if session.get('role') in ['CLF_MANAGER','CLF_ADMIN','BLOCK_ADMIN'] else url_for('reports.hierarchy_dashboard') }}">
 
             <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1437,6 +1439,8 @@
           </a>
 
 
+
+{% endif %}
 
           <div class="nav-section">Other</div>
 

@@ -469,8 +469,8 @@ line-height:1.2;
 
 {% if display_sector == "Agri" %}
   {% set member_search_placeholder = "Search by member name, SHG name, contact, category, crop or FFS module" %}
-{% elif display_sector == "ARDD" %}
-  {% set member_search_placeholder = "Search by member name, SHG name, contact, category, ARDD activity or ARDD unit" %}
+{% elif display_sector in ["ARDD", "Piggery", "Goatery"] %}
+  {% set member_search_placeholder = "Search by member name, SHG name, contact, category, livestock activity or livestock unit" %}
 {% elif display_sector == "Fishery" %}
   {% set member_search_placeholder = "Search by member name, SHG name, contact, category or fishery activity" %}
 {% else %}
@@ -591,9 +591,9 @@ line-height:1.2;
                 {% if display_sector == "Agri" %}
                   <th>Agri Crop</th>
                   <th>FFS Module</th>
-                {% elif display_sector == "ARDD" %}
-                  <th>ARDD Activity</th>
-                  <th>ARDD Unit</th>
+                {% elif display_sector in ["ARDD", "Piggery", "Goatery"] %}
+                  <th>Activity</th>
+                  <th>Unit</th>
                 {% elif display_sector == "Fishery" %}
                   <th>Fishery Activity</th>
                 {% endif %}
@@ -619,9 +619,9 @@ line-height:1.2;
                   {% if display_sector == "Agri" %}
                     <td data-label="Agri Crop">{{ member.agri_crop or "-" }}</td>
                     <td data-label="FFS Module">{{ member.agri_ffs_module or "-" }}</td>
-                  {% elif display_sector == "ARDD" %}
-                    <td data-label="ARDD Activity">{{ member.ardd_activity or "-" }}</td>
-                    <td data-label="ARDD Unit">{{ member.ardd_unit or "-" }}</td>
+                  {% elif display_sector in ["ARDD", "Piggery", "Goatery"] %}
+                    <td data-label="Activity">{{ member.ardd_activity or "-" }}</td>
+                    <td data-label="Unit">{{ member.ardd_unit or "-" }}</td>
                   {% elif display_sector == "Fishery" %}
                     <td data-label="Fishery Activity">{{ member.fishery_activity or "-" }}</td>
                   {% endif %}

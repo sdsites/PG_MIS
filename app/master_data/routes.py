@@ -1755,23 +1755,34 @@ def manage_pgs():
                 if not (st and dist_name and blk_name and gp and village and pg_name and username and password):
                     raise ValueError("All fields are required.")
 
-                state_doc = db.states.find_one({"name": st})
+                # Match SHG and administrative names without case sensitivity.
+                # Escape the name so only an exact spelling is accepted.
+                state_query = {"name": {"$regex": f"^{re.escape(st)}$", "$options": "i"}}
+                if role == "ADMIN":
+                    state_query["_id"] = ObjectId(state_id_sess)
+                state_doc = db.states.find_one(state_query)
                 if not state_doc:
                     raise ValueError("Invalid State.")
                 state_id = state_doc["_id"]
 
-                district_doc = db.districts.find_one({
-                    "name": dist_name,
+                district_query = {
+                    "name": {"$regex": f"^{re.escape(dist_name)}$", "$options": "i"},
                     "state_id": state_id,
-                })
+                }
+                if role == "DISTRICT_ADMIN":
+                    district_query["_id"] = ObjectId(district_id_sess)
+                district_doc = db.districts.find_one(district_query)
                 if not district_doc:
                     raise ValueError("Invalid District.")
                 district_id = district_doc["_id"]
 
-                block_doc = db.blocks.find_one({
-                    "name": blk_name,
+                block_query = {
+                    "name": {"$regex": f"^{re.escape(blk_name)}$", "$options": "i"},
                     "district_id": district_id,
-                })
+                }
+                if role == "BLOCK_ADMIN":
+                    block_query["_id"] = ObjectId(block_id_sess)
+                block_doc = db.blocks.find_one(block_query)
                 if not block_doc:
                     raise ValueError("Invalid Block.")
                 block_id_obj = block_doc["_id"]

@@ -1176,7 +1176,7 @@
                   {% if sector == 'Agri' %}
                   <th class="pmd-col-sector-b" id="thFfs">FFS Module</th>
                   <th class="pmd-col-sector-a" id="thCrop">Crop</th>
-                  {% elif sector == 'ARDD' %}
+                  {% elif sector in ['ARDD', 'Piggery', 'Goatery'] %}
                     <th class="pmd-col-sector-a" id="thArddType">Activity</th>
                     <th class="pmd-col-sector-b" id="thArddUnit">Unit</th>
                   {% elif sector == 'Fishery' %}
@@ -1240,18 +1240,25 @@
                     </td>
 
                    
-                  {% elif sector == 'ARDD' %}
+                  {% elif sector in ['ARDD', 'Piggery', 'Goatery'] %}
                     <td class="pmd-col-sector-a" style="vertical-align:top;" data-label="Activity">
+                      {% if sector in ['Piggery', 'Goatery'] %}
+                        <input class="pmd-input js-ardd-activity" name="ardd_activity" data-field="ardd_activity" data-row-form="{{ fid }}" form="{{ fid }}" value="{{ sector }}" readonly {% if r.row_locked or r.row_readonly %}disabled{% endif %}>
+                      {% else %}
                       <select class="pmd-input js-ardd-activity" name="ardd_activity" data-field="ardd_activity" data-row-form="{{ fid }}" form="{{ fid }}" {% if r.row_locked or r.row_readonly %}disabled{% endif %}>
                         <option value="">Select Activity</option>
                         {% for opt in ardd_activities %}
                           <option value="{{ opt }}" {% if r.ardd_activity == opt %}selected{% endif %}>{{ opt }}</option>
                         {% endfor %}
                       </select>
+                      {% endif %}
                     </td>
                     <td class="pmd-col-sector-b" style="vertical-align:top;" data-label="Unit">
                       <select class="pmd-input js-ardd-unit" name="ardd_unit" data-field="ardd_unit" data-row-form="{{ fid }}" data-selected="{{ r.ardd_unit or '' }}" form="{{ fid }}" {% if r.row_locked or r.row_readonly %}disabled{% endif %}>
                         <option value="">Select Unit</option>
+                        {% for opt in ardd_unit_options.get(r.ardd_activity, []) %}
+                          <option value="{{ opt }}" {% if r.ardd_unit == opt %}selected{% endif %}>{{ opt }}</option>
+                        {% endfor %}
                       </select>
                     </td>
                   {% elif sector == 'Fishery' %}
@@ -1384,7 +1391,7 @@
                   {% if sector == 'Agri' %}
                     <th class="pmd-col-sector-a" id="thCropV">Crop</th>
                     <th class="pmd-col-sector-b" id="thFfsV">FFS Module</th>
-                  {% elif sector == 'ARDD' %}
+                  {% elif sector in ['ARDD', 'Piggery', 'Goatery'] %}
                     <th class="pmd-col-sector-a" id="thArddTypeV">Activity</th>
                     <th class="pmd-col-sector-b" id="thArddUnitV">Unit</th>
                   {% elif sector == 'Fishery' %}
@@ -1413,7 +1420,7 @@
                   {% if sector == 'Agri' %}
                     <td class="pmd-col-sector-a" data-label="Crop"><div class="pmd"><span data-field="agri_crop">{{ r.agri_crop or '-' }}</span></div></td>
                     <td class="pmd-col-sector-b" data-label="FFS Module"><div class="pmd"><span data-field="agri_ffs_module">{{ r.agri_ffs_module or '-' }}</span></div></td>
-                  {% elif sector == 'ARDD' %}
+                  {% elif sector in ['ARDD', 'Piggery', 'Goatery'] %}
                     <td class="pmd-col-sector-a" data-label="Activity"><div class="pmd"><span data-field="ardd_activity">{{ r.ardd_activity or '-' }}</span></div></td>
                     <td class="pmd-col-sector-b" data-label="Unit"><div class="pmd"><span data-field="ardd_unit">{{ r.ardd_unit or '-' }}</span></div></td>
                   {% elif sector == 'Fishery' %}
@@ -1723,7 +1730,7 @@
       {% if sector == 'Agri' %}
       ['thCrop', t.thCrop],
       ['thFfs', t.thFfs],
-      {% elif sector == 'ARDD' %}
+      {% elif sector in ['ARDD', 'Piggery', 'Goatery'] %}
       ['thArddType', t.thArddType],
       ['thArddUnit', t.thArddUnit],
       {% elif sector == 'Fishery' %}
@@ -1752,7 +1759,7 @@
       {% if sector == 'Agri' %}
       ['thCropV', t.thCrop],
       ['thFfsV', t.thFfs],
-      {% elif sector == 'ARDD' %}
+      {% elif sector in ['ARDD', 'Piggery', 'Goatery'] %}
       ['thArddTypeV', t.thArddType],
       ['thArddUnitV', t.thArddUnit],
       {% elif sector == 'Fishery' %}
@@ -1800,7 +1807,7 @@
         {% if sector == 'Agri' %}
         t.thCrop,
         t.thFfs,
-        {% elif sector == 'ARDD' %}
+        {% elif sector in ['ARDD', 'Piggery', 'Goatery'] %}
         t.thArddType,
         t.thArddUnit,
         {% elif sector == 'Fishery' %}
@@ -1837,7 +1844,7 @@
       {% if sector == 'Agri' %}
       t.thCrop,
       t.thFfs,
-      {% elif sector == 'ARDD' %}
+      {% elif sector in ['ARDD', 'Piggery', 'Goatery'] %}
       t.thArddType,
       t.thArddUnit,
       {% elif sector == 'Fishery' %}
@@ -2089,7 +2096,7 @@ function pmdLockRowAfterSave(row){
     {% if sector == 'Agri' %}
     { key: 'agri_crop', label: 'Crop' },
     { key: 'agri_ffs_module', label: 'FFS Module' }
-    {% elif sector == 'ARDD' %}
+    {% elif sector in ['ARDD', 'Piggery', 'Goatery'] %}
     { key: 'ardd_activity', label: 'Activity' },
     { key: 'ardd_unit', label: 'Unit' }
     {% elif sector == 'Fishery' %}

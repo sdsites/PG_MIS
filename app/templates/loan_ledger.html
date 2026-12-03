@@ -1363,13 +1363,13 @@
       ok: "OK",
       sector: "Sector",
       basedLoanLedger: "based Loan Ledger. Select member and",
-      arddHint: "ARDD: in each row, enter Date, New Loan Amount if released, Principal Paid and Interest Paid. Balance will auto-calculate.",
+      arddHint: "Livestock: in each row, enter Date, New Loan Amount if released, Principal Paid and Interest Paid. Balance will auto-calculate.",
       agriHint: "Agri: first 4 months no repayment. In each row, enter Date, Principal Paid and Interest Paid only.",
       fisheryHint: "Fishery: first month no repayment. In each row, enter Date, Principal Paid and Interest Paid only.",
       selectMemberAndItemGeneric: "Select member and item to load the sector-based ledger.",
       crop: "Crop",
       fisheryActivity: "Fishery Activity",
-      arddUnit: "ARDD Unit",
+      arddUnit: "Livestock Unit",
       itemGeneric: "Crop / Activity / Unit",
       noItemSaved: "No item saved",
       memberFallback: "Member",
@@ -1394,7 +1394,7 @@
       monthNoRepayment: "month(s) no repayment",
       monthNames: ["January","February","March","April","May","June","July","August","September","October","November","December"],
       select: "Select",
-      onlyArdd: "Only ARDD",
+      onlyArdd: "Only livestock",
       deleteRowTitle: "Delete row"
     },
     bn: {
@@ -1481,13 +1481,13 @@
       ok: "ঠিক আছে",
       sector: "সেক্টর",
       basedLoanLedger: "ভিত্তিক ঋণ লেজার। সদস্য এবং নির্বাচন করুন",
-      arddHint: "ARDD: প্রতিটি সারিতে তারিখ, ঋণ ছাড়া হলে নতুন ঋণের পরিমাণ, আসল পরিশোধ এবং সুদ পরিশোধ লিখুন। ব্যালেন্স স্বয়ংক্রিয়ভাবে হিসাব হবে।",
+      arddHint: "পশুপালন: প্রতিটি সারিতে তারিখ, ঋণ ছাড়া হলে নতুন ঋণের পরিমাণ, আসল পরিশোধ এবং সুদ পরিশোধ লিখুন। ব্যালেন্স স্বয়ংক্রিয়ভাবে হিসাব হবে।",
       agriHint: "কৃষি: প্রথম ৪ মাস কোনো পরিশোধ নেই। প্রতিটি সারিতে শুধুমাত্র তারিখ, আসল পরিশোধ এবং সুদ পরিশোধ লিখুন।",
       fisheryHint: "মৎস্য: প্রথম মাস কোনো পরিশোধ নেই। প্রতিটি সারিতে শুধুমাত্র তারিখ, আসল পরিশোধ এবং সুদ পরিশোধ লিখুন।",
       selectMemberAndItemGeneric: "সেক্টর ভিত্তিক লেজার লোড করতে সদস্য এবং আইটেম নির্বাচন করুন।",
       crop: "ফসল",
       fisheryActivity: "মৎস্য কার্যক্রম",
-      arddUnit: "ARDD ইউনিট",
+      arddUnit: "পশুপালন ইউনিট",
       itemGeneric: "ফসল / কার্যক্রম / ইউনিট",
       noItemSaved: "কোনো আইটেম সংরক্ষিত নেই",
       memberFallback: "সদস্য",
@@ -1512,7 +1512,7 @@
       monthNoRepayment: "মাস কোনো পরিশোধ নেই",
       monthNames: ["জানুয়ারি","ফেব্রুয়ারি","মার্চ","এপ্রিল","মে","জুন","জুলাই","আগস্ট","সেপ্টেম্বর","অক্টোবর","নভেম্বর","ডিসেম্বর"],
       select: "নির্বাচন",
-      onlyArdd: "শুধু ARDD",
+      onlyArdd: "শুধু পশুপালন",
       deleteRowTitle: "সারি মুছুন"
     }
   };
@@ -1611,6 +1611,7 @@
 
   let pgInfo = null;
   let sector = "";
+  const isLivestockSector = () => ["ARDD", "Piggery", "Goatery"].includes(sector);
   let rules = { interest_rate: 0, moratorium_months: 0 };
   let members = [];
   let currentMember = null;
@@ -1834,7 +1835,7 @@
       }
 
       let newLoan = n2(newLoanInput ? newLoanInput.value : 0);
-      if (sector !== "ARDD") newLoan = 0;
+      if (!isLivestockSector()) newLoan = 0;
 
       const available = Math.max(0, openingBalance + newLoan);
       let principalPaid = n2(principalInput.value);
@@ -1863,7 +1864,7 @@
       const closing = Math.max(0, available - principalPaid);
 
       setRowFieldValue(row, "opening", money(openingBalance));
-      setRowFieldValue(row, "new_loan", sector === "ARDD" && newLoan ? fmt(newLoan) : (sector === "ARDD" && newLoanInput ? newLoanInput.value : ""));
+      setRowFieldValue(row, "new_loan", isLivestockSector() && newLoan ? fmt(newLoan) : (isLivestockSector() && newLoanInput ? newLoanInput.value : ""));
       setRowFieldValue(row, "total_repayment", total ? money(total) : "");
       setRowFieldValue(row, "suggested_interest", suggestedInterest ? money(suggestedInterest) : "");
       setRowFieldValue(row, "closing", money(closing));
@@ -1948,7 +1949,7 @@
       }
 
       if (key === "new_loan"){
-        el.readOnly = !(on && sector === "ARDD");
+        el.readOnly = !(on && isLivestockSector());
         return;
       }
 
@@ -2032,7 +2033,7 @@
       </div>
 
       <div class="ll-cell" data-label="${llT("newLoanAmount")}">
-        <input class="ll-in num" data-ll="new_loan" type="number" step="0.01" min="0" placeholder="${sector === "ARDD" ? "0.00" : llT("onlyArdd")}" value="${esc(newLoan)}">
+        <input class="ll-in num" data-ll="new_loan" type="number" step="0.01" min="0" placeholder="${isLivestockSector() ? "0.00" : llT("onlyArdd")}" value="${esc(newLoan)}">
       </div>
 
       <div class="ll-cell" data-label="${llT("principalPaid")}">
@@ -2128,7 +2129,7 @@
     $("llSectorRule").value = `${moratorium} ${llT("monthNoRepayment")}.`;
     $("llSectorNote").innerHTML = `<b>${esc(sector || llT("sector"))}</b> ${llT("basedLoanLedger")} ${esc(itemLabelText().toLowerCase())}.`;
 
-    if (sector === "ARDD"){
+    if (isLivestockSector()){
       $("llHintText").textContent = llT("arddHint");
     } else if (sector === "Agri"){
       $("llHintText").textContent = llT("agriHint");
@@ -2239,7 +2240,7 @@
   function itemLabelText(){
     if (sector === "Agri") return llT("crop");
     if (sector === "Fishery") return llT("fisheryActivity");
-    if (sector === "ARDD") return llT("arddUnit");
+    if (isLivestockSector()) return llT("arddUnit");
     return llT("itemGeneric");
   }
 
@@ -2426,7 +2427,7 @@
       return;
     }
 
-    if (!getBaseLoanAmount() && sector !== "ARDD"){
+    if (!getBaseLoanAmount() && !isLivestockSector()){
       info(llT("enterAssignedBeforeRow"));
       return;
     }
