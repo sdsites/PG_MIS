@@ -3997,9 +3997,6 @@ def gradation(pg_id):
             ) or (existing_snap or {}).get("gradation_date", ""),
         })
 
-        if not existing_snap:
-            snap["created_at"] = now
-
         db.pg_gradation_snapshots.update_one(
             {
                 "pg_id": pg_oid,
