@@ -520,6 +520,84 @@ def shg_search():
     return jsonify(out)
 
 
+@master_data_bp.route("/shg/summary/search")
+@login_required
+def shg_summary_search():
+    """Paginate distinct SHG codes; keep the legacy /shg/search API unchanged."""
+    db = current_app.mongo_db
+    state, district, block = _geo_names_from_session(db, session)
+    # Respect the same fixed geography used by the summary browser.
+    # Never let a supplied query override an assigned jurisdiction.
+    if session.get("role") != "SUPER_ADMIN":
+        for field, assigned in (("state_id", state), ("district_id", district), ("block_id", block)):
+            if session.get(field) and not assigned:
+                return jsonify({"error": "Assigned geography could not be resolved."}), 403
+        if session.get("clf_id") and not block:
+            return jsonify({"error": "Assigned block could not be resolved."}), 403
+    else:
+        state = district = block = None
+
+    geo = {}
+    for field, arg, assigned in (
+        ("State", "state", state), ("District", "district", district),
+        ("Block", "block", block), ("Gram Panchayat", "gp", None),
+        ("Village", "village", None),
+    ):
+        value = str(assigned or request.args.get(arg) or "").strip()
+        if value:
+            geo[field] = {"$regex": "^" + re.escape(value) + "$", "$options": "i"}
+
+    # Importer stores SHG codes as strings and derives one group per code.
+    # Exclude uncoded entries; deduplicate historical copies by the same code.
+    geo["SHG Code"] = {"$exists": True, "$nin": [None, ""]}
+    page = min(1_000_000, max(1, request.args.get("page", 1, type=int)))
+    page_size = request.args.get("page_size", 25, type=int)
+    if page_size not in (10, 25, 50, 100, 250, 500):
+        page_size = 25
+    term = (request.args.get("q") or "").strip()
+    if len(term) > 200:
+        return jsonify({"error": "Search must not exceed 200 characters."}), 400
+    fields = ("State", "District", "Block", "Gram Panchayat", "Village",
+              "SHG Code", "SHG Name", "Active Members", "Status")
+    projection = {field: 1 for field in fields}
+    order = {field: 1 for field in fields[:7]}
+    order["_id"] = 1
+    search_stages = []
+    if term:
+        pattern = {"$regex": re.escape(term), "$options": "i"}
+        search_stages = [{"$match": {"$or": [
+            {field: pattern} for field in fields if field != "Active Members"
+        ]}}]
+        if re.fullmatch(r"[0-9]{1,9}", term):
+            search_stages[0]["$match"]["$or"].append({"Active Members": int(term)})
+
+    # A single aggregation keeps the total, filtered total and page consistent.
+    # Sort by _id before grouping for deterministic selection of legacy duplicates.
+    pipeline = [
+        {"$match": geo},
+        {"$project": projection},
+        {"$sort": {"_id": 1}},
+        {"$group": {"_id": "$SHG Code", "row": {"$first": "$$ROOT"}}},
+        {"$replaceRoot": {"newRoot": "$row"}},
+        {"$facet": {
+            "all": [{"$count": "count"}],
+            "matched": search_stages + [{"$count": "count"}],
+            "rows": search_stages + [{"$sort": order},
+                                     {"$skip": (page - 1) * page_size},
+                                     {"$limit": page_size}],
+        }},
+    ]
+    result = next(db.shg_master.aggregate(pipeline, allowDiskUse=True), {})
+    total_shgs = (result.get("all") or [{"count": 0}])[0]["count"]
+    total = (result.get("matched") or [{"count": 0}])[0]["count"]
+    pages = max(1, (total + page_size - 1) // page_size)
+    rows = result.get("rows", [])
+    for row in rows:
+        row["_id"] = str(row["_id"])
+    return jsonify({"rows": rows, "total_shgs": total_shgs, "total": total,
+                    "page": page, "page_size": page_size, "pages": pages})
+
+
 @master_data_bp.route("/shg/browser")
 @login_required
 def shg_browser():

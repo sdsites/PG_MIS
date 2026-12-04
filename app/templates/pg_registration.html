@@ -207,12 +207,12 @@
   margin: 6px 0 2px;
 }
 
-.col-12{grid-column:span 12;}
-.col-9{grid-column:span 9;}
-.col-8{grid-column:span 8;}
-.col-6{grid-column:span 6;}
-.col-4{grid-column:span 4;}
-.col-3{grid-column:span 3;}
+.pgr-grid > .pgr-col-12{grid-column:span 12;}
+.pgr-grid > .pgr-col-9{grid-column:span 9;}
+.pgr-grid > .pgr-col-8{grid-column:span 8;}
+.pgr-grid > .pgr-col-6{grid-column:span 6;}
+.pgr-grid > .pgr-col-4{grid-column:span 4;}
+.pgr-grid > .pgr-col-3{grid-column:span 3;}
 
 .pgr-help{
   font-size: 12px;
@@ -496,7 +496,7 @@
 .pgr-toast--info .pgr-toastTitle{ color: rgba(2,132,199,.95); }
 
 @media(max-width:768px){
-  .col-4,.col-3,.col-6,.col-8,.col-9{grid-column:span 12;}
+  .pgr-grid > .pgr-col-4,.pgr-grid > .pgr-col-3,.pgr-grid > .pgr-col-6,.pgr-grid > .pgr-col-8,.pgr-grid > .pgr-col-9{grid-column:span 12;}
   .pgr-card form{ padding: 12px; }
   .pgr-toast{ right: 12px; top: 12px; }
 }
@@ -972,44 +972,44 @@
       </div>
 
       <div class="pgr-grid">
-        <div class="pgr-field col-4">
+        <div class="pgr-field pgr-col-4">
           <label class="pgr-label" id="lblState">State</label>
           <input type="text" class="pgr-input" value="{{ pg.State }}" readonly>
         </div>
 
-        <div class="pgr-field col-4">
+        <div class="pgr-field pgr-col-4">
           <label class="pgr-label" id="lblDistrict">District</label>
           <input type="text" class="pgr-input" value="{{ pg.District }}" readonly>
         </div>
 
-        <div class="pgr-field col-4">
+        <div class="pgr-field pgr-col-4">
           <label class="pgr-label" id="lblBlock">Block</label>
           <input type="text" class="pgr-input" value="{{ pg.Block }}" readonly>
         </div>
 
-        <div class="pgr-field col-4">
+        <div class="pgr-field pgr-col-4">
           <label class="pgr-label" id="lblClf">CLF</label>
           <input type="text" class="pgr-input" value="{{ clf_name or 'No CLF assigned' }}" readonly>
         </div>
 
-        <div class="pgr-field col-6">
+        <div class="pgr-field pgr-col-6">
           <label class="pgr-label" id="lblGp">Gram Panchayat</label>
           <input type="text" class="pgr-input" value="{{ pg['Gram Panchayat'] }}" readonly>
         </div>
 
-        <div class="pgr-field col-6">
+        <div class="pgr-field pgr-col-6">
           <label class="pgr-label" id="lblVillage">Village</label>
           <input type="text" class="pgr-input" value="{{ pg.Village }}" readonly>
         </div>
 
-        <div class="col-12"><hr class="pgr-hr"></div>
+        <div class="pgr-col-12"><hr class="pgr-hr"></div>
 
-        <div class="pgr-field col-4">
+        <div class="pgr-field pgr-col-4">
           <label class="pgr-label" id="lblPgType">PG Type</label>
           <input type="text" class="pgr-input" name="pg_type" value="{{ pg.pg_type or '' }}">
         </div>
 
-        <div class="pgr-field col-4">
+        <div class="pgr-field pgr-col-4">
           <label class="pgr-label" id="lblSector">Sector</label>
           <select class="pgr-select" name="sector" required>
             {% set saved_sector = current_sector if current_sector is defined else (pg.sector or '') %}
@@ -1020,60 +1020,60 @@
           </select>
         </div>
 
-        <div class="pgr-field col-4">
+        <div class="pgr-field pgr-col-4">
           <label class="pgr-label" id="lblFormationDate">Formation Date</label>
           <input type="date" class="pgr-input" name="formation_date" value="{{ pg.formation_date or '' }}">
         </div>
 
-        <div class="pgr-field col-4">
+        <div class="pgr-field pgr-col-4">
           <label class="pgr-label" id="lblContact">Contact Number</label>
           <input type="text" class="pgr-input" name="contact_number"
                  value="{{ pg.office_bearers.contact_number if pg.office_bearers else '' }}">
         </div>
 
-        <div class="col-12"><hr class="pgr-hr"></div>
+        <div class="pgr-col-12"><hr class="pgr-hr"></div>
 
-        <div class="pgr-field col-3">
+        <div class="pgr-field pgr-col-3">
           <label class="pgr-label" id="lblBankName">Bank Name</label>
           <input type="text" class="pgr-input" name="bank_name"
                  value="{{ pg.bank_details.bank_name if pg.bank_details else '' }}">
         </div>
 
-        <div class="pgr-field col-3">
+        <div class="pgr-field pgr-col-3">
           <label class="pgr-label" id="lblBranch">Branch</label>
           <input type="text" class="pgr-input" name="branch"
                  value="{{ pg.bank_details.branch if pg.bank_details else '' }}">
         </div>
 
-        <div class="pgr-field col-3">
+        <div class="pgr-field pgr-col-3">
           <label class="pgr-label" id="lblAccountNumber">Account Number</label>
           <input type="text" class="pgr-input" name="account_number"
                  value="{{ pg.bank_details.account_number if pg.bank_details else '' }}">
         </div>
 
-        <div class="pgr-field col-3">
+        <div class="pgr-field pgr-col-3">
           <label class="pgr-label" id="lblIfsc">IFSC</label>
           <input type="text" class="pgr-input" name="ifsc"
                  value="{{ pg.bank_details.ifsc if pg.bank_details else '' }}">
         </div>
 
-        <div class="col-12"><hr class="pgr-hr"></div>
+        <div class="pgr-col-12"><hr class="pgr-hr"></div>
 
-        <div class="pgr-field col-6">
+        <div class="pgr-field pgr-col-6">
           <label class="pgr-label" id="lblAggCentreName">Aggregation Centre Name</label>
           <input type="text" class="pgr-input" name="agg_centre_name"
                  value="{{ pg.aggregation_centre.name if pg.aggregation_centre else '' }}">
         </div>
 
-        <div class="pgr-field col-6">
+        <div class="pgr-field pgr-col-6">
           <label class="pgr-label" id="lblAggCentreAddress">Aggregation Centre Address</label>
           <input type="text" class="pgr-input" name="agg_centre_address"
                  value="{{ pg.aggregation_centre.address if pg.aggregation_centre else '' }}">
         </div>
 
-        <div class="col-12"><hr class="pgr-hr"></div>
+        <div class="pgr-col-12"><hr class="pgr-hr"></div>
 
-        <div class="pgr-field col-12">
+        <div class="pgr-field pgr-col-12">
           <label class="pgr-label" id="lblAddShgs" style="font-size:12px;">Add SHGs</label>
           <select id="shgSelect" name="selected_shg_keys[]" class="pgr-select" multiple>
             {% for shg in shg_options or [] %}
@@ -1092,7 +1092,7 @@
           </div>
         </div>
 
-        <div class="pgr-field col-12">
+        <div class="pgr-field pgr-col-12">
           <label class="pgr-label" id="lblAddMembers" style="font-size:12px;">Add PG Members</label>
           <select id="memberSelect" class="pgr-select" multiple>
             {% for m in shg_members %}
@@ -1114,7 +1114,7 @@
           <div class="pgr-help" id="pgrMemberHelp">Maximum 40 members allowed.</div>
         </div>
 
-        <div class="col-12" style="margin-top:6px;">
+        <div class="pgr-col-12" style="margin-top:6px;">
           <div class="pgr-preview">
             <div class="pgr-preview-head">
               <span id="pgrSelectedMembersTitle">Selected Members</span>
@@ -1126,24 +1126,24 @@
           </div>
         </div>
 
-        <div class="col-12"><hr class="pgr-hr"></div>
+        <div class="pgr-col-12"><hr class="pgr-hr"></div>
 
-        <div class="pgr-field col-4">
+        <div class="pgr-field pgr-col-4">
           <label class="pgr-label" id="lblPresident">President</label>
           <select name="president_id" id="presidentSelect" class="pgr-select"></select>
         </div>
 
-        <div class="pgr-field col-4">
+        <div class="pgr-field pgr-col-4">
           <label class="pgr-label" id="lblSecretary">Secretary</label>
           <select name="secretary_id" id="secretarySelect" class="pgr-select"></select>
         </div>
 
-        <div class="pgr-field col-4">
+        <div class="pgr-field pgr-col-4">
           <label class="pgr-label" id="lblCashier">Cashier</label>
           <select name="cashier_id" id="cashierSelect" class="pgr-select"></select>
         </div>
 
-        <div class="pgr-field col-3">
+        <div class="pgr-field pgr-col-3">
           <label class="pgr-label" id="lblTotalMembers">Total Members</label>
           <input type="number" id="totalMembers" name="total_members" class="pgr-input"
                  value="{{ pg.total_members or 0 }}" readonly>

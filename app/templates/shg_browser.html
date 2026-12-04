@@ -79,7 +79,7 @@
 
   .shg-grid{
     display:grid;
-    grid-template-columns: repeat(6, minmax(150px, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 10px 12px;
     align-items:end;
   }
@@ -197,6 +197,7 @@
     flex-wrap: wrap;
   }
   .shg-controls2-left{
+    width:100%;
     display:flex;
     align-items:center;
     gap: 10px;
@@ -210,7 +211,8 @@
     border: 1px solid rgba(15,23,42,.16);
     border-radius: 999px;
     background: rgba(247,250,249,.75);
-    min-width: min(520px, 100%);
+    width: min(520px, 100%);
+    min-width: 0;
   }
   .shg-search input{
     border:none;
@@ -301,10 +303,24 @@
   .shg-footer-controls{
     padding: 12px 16px;
     display:flex;
-    justify-content: flex-end;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
     border-top: 1.5px solid var(--line2);
     background: rgba(255,255,255,.94);
   }
+  .shg-total{
+    color: var(--accent);
+    font-size: 15px;
+    font-weight: 950;
+  }
+  .shg-range{
+    font-size: 12px;
+    font-weight: 850;
+    color: var(--muted);
+  }
+  .shg-pager .shg-btn{ width: auto; }
   .shg-pager{
     display:flex;
     align-items:center;
@@ -323,7 +339,7 @@
 
   /* Responsive */
   @media (max-width: 1200px){
-    .shg-grid{ grid-template-columns: repeat(3, minmax(160px, 1fr)); }
+    .shg-grid{ grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }
   @media (max-width: 720px){
     .shg-wrap{ padding: 10px; }
@@ -417,7 +433,7 @@
     <div class="shg-head">
       <h2 class="shg-title">SHG Master (TRESP)</h2>
       <div class="shg-sub">
-        Browse the migrated SHG master dataset (140k+ member records (derived SHG list)) with cascading filters.
+        Browse distinct SHGs by their unique SHG Code, with geographical filters and full-result pagination.
       </div>
     </div>
 
@@ -455,35 +471,34 @@
         </div>
 
         <div class="shg-field">
-          <label class="shg-label">Limit</label>
-          <div class="shg-limit-row">
-            <input id="shg_limit" type="number" min="10" max="500" value="100" class="form-control">
-            <button id="shg_search_btn" class="shg-btn shg-primary" type="button">Search</button>
-          </div>
+          <label class="shg-label">Apply filters</label>
+          <button id="shg_search_btn" class="shg-btn shg-primary" type="button">Search</button>
         </div>
       </div>
     </div>
 
     <!-- Results header -->
     <div class="shg-results-head">
-      <div class="shg-results-title">Results</div>
-      <div id="shg_count" class="shg-count"></div>
+      <div id="shg_total" class="shg-total">Total SHGs: —</div>
+      <div id="shg_count" class="shg-count" role="status" aria-live="polite">Loading…</div>
     </div>
 
     <!--  NEW: Search + Rows-per-page controls -->
     <div class="shg-controls2">
       <div class="shg-controls2-left">
         <div class="shg-search" title="Search">
-          <input id="shg_search_text" type="text" placeholder="Search..." />
+          <input id="shg_search_text" type="search" maxlength="200" aria-label="Search all matching SHGs" placeholder="Search SHG name, code, location..." />
         </div>
 
         <div class="shg-pill" title="Rows per page">
-          <span>Rows</span>
+          <span>Rows / Page</span>
           <select id="shg_rows_per_page">
             <option value="10">10</option>
             <option value="25" selected>25</option>
             <option value="50">50</option>
             <option value="100">100</option>
+            <option value="250">250</option>
+            <option value="500">500</option>
           </select>
         </div>
       </div>
@@ -495,6 +510,7 @@
         <table class="table table-sm table-striped align-middle shg-table" id="shg_tbl">
           <thead class="table-light" style="position: sticky; top: 0; z-index: 2;">
             <tr>
+              <th>SL No</th>
               <th>State</th>
               <th>District</th>
               <th>Block</th>
@@ -513,10 +529,13 @@
 
     <!--  NEW: Bottom pager -->
     <div class="shg-footer-controls">
+      <div class="shg-range" id="shg_range" aria-live="polite">Showing —</div>
       <div class="shg-pager">
+        <button class="shg-btn" id="shg_first" type="button">First</button>
         <button class="shg-btn" id="shg_prev" type="button">Prev</button>
         <div class="shg-pageinfo" id="shg_pageinfo">Page 1 / 1</div>
         <button class="shg-btn" id="shg_next" type="button">Next</button>
+        <button class="shg-btn" id="shg_last" type="button">Last</button>
       </div>
     </div>
 
@@ -537,84 +556,78 @@
     selectEl.innerHTML = '';
     selectEl.appendChild(opt('', placeholder));
     const res = await fetch(url, {credentials: 'same-origin'});
+    if (!res.ok) throw new Error('Unable to load geography options.');
     const data = await res.json();
     (data || []).forEach(v => selectEl.appendChild(opt(v, v)));
   }
 
-  /* ============================================================
-      NEW: Client-side paging + search (NO backend change)
-     ============================================================ */
-  let shgRawRows = [];     // last fetched rows from server
-  let shgFiltered = [];    // filtered rows (search applied)
+  // Server-side paging across all distinct SHGs, not just a limited sample.
   let shgPage = 1;
+  let shgPages = 1;
   let shgPerPage = 25;
-  let shgQuery = "";
+  let appliedGeo = {};
+  let requestId = 0;
+  let searchTimer;
+  const fmt = n => Number(n).toLocaleString('en-IN');
+  const fields = ['State','District','Block','Gram Panchayat','Village','SHG Code','SHG Name','Active Members','Status'];
 
-  function rowToSearchText(r){
-    // keep it simple & robust (no logic changes to data)
-    const parts = [
-      r['State'], r['District'], r['Block'],
-      r['Gram Panchayat'], r['Village'],
-      r['SHG Code'], r['SHG Name'],
-      r['Active Members'], r['Status']
-    ];
-    return parts.map(v => (v ?? "")).join(" ").toLowerCase();
+  function setPager(busy) {
+    el('shg_first').disabled = el('shg_prev').disabled = busy || shgPage <= 1;
+    el('shg_last').disabled = el('shg_next').disabled = busy || shgPage >= shgPages;
   }
 
-  function applyFilter(){
-    const q = (shgQuery || "").trim().toLowerCase();
-    shgFiltered = !q ? shgRawRows.slice() : shgRawRows.filter(r => rowToSearchText(r).includes(q));
-    const totalPages = Math.max(1, Math.ceil(shgFiltered.length / shgPerPage));
-    shgPage = Math.min(Math.max(shgPage, 1), totalPages);
-  }
-
-  function renderPage(){
+  function renderPage(data) {
     const tbody = document.querySelector('#shg_tbl tbody');
-    tbody.innerHTML = '';
-
-    const total = shgRawRows.length;
-    const shownTotal = shgFiltered.length;
-
-    const totalPages = Math.max(1, Math.ceil(shgFiltered.length / shgPerPage));
-    const start = (shgPage - 1) * shgPerPage;
-    const end = start + shgPerPage;
-    const slice = shgFiltered.slice(start, end);
-
-    slice.forEach(r => {
+    tbody.replaceChildren();
+    shgPage = data.page;
+    shgPages = data.pages;
+    const offset = (shgPage - 1) * data.page_size;
+    data.rows.forEach((row, i) => {
       const tr = document.createElement('tr');
-      tr.innerHTML = `
-        <td>${r['State'] || ''}</td>
-        <td>${r['District'] || ''}</td>
-        <td>${r['Block'] || ''}</td>
-        <td>${r['Gram Panchayat'] || ''}</td>
-        <td>${r['Village'] || ''}</td>
-        <td><span class="badge text-bg-dark">${r['SHG Code'] || ''}</span></td>
-        <td>${r['SHG Name'] || ''}</td>
-        <td>${r['Active Members'] ?? ''}</td>
-        <td>${r['Status'] || ''}</td>
-      `;
-
-      // UI-only enhancement for mobile swipe cards:
-      const labels = ["State","District","Block","Gram Panchayat","Village","SHG Code","SHG Name","Active Members","Status"];
-      Array.from(tr.children).forEach((td, i) => td.setAttribute("data-label", labels[i] || ""));
+      ['SL No', ...fields].forEach(field => {
+        const td = document.createElement('td');
+        td.dataset.label = field;
+        const value = field === 'SL No' ? offset + i + 1 : (row[field] ?? '');
+        if (field === 'SHG Code') {
+          const badge = document.createElement('span');
+          badge.className = 'badge text-bg-dark';
+          badge.textContent = value;
+          td.appendChild(badge);
+        } else {
+          td.textContent = value;
+        }
+        tr.appendChild(td);
+      });
       tbody.appendChild(tr);
     });
-
-    // Count text (keeps same element id)
-    if ((shgQuery || "").trim()){
-      el('shg_count').textContent = `Showing ${slice.length} of ${shownTotal} (filtered from ${total})`;
-    } else {
-      el('shg_count').textContent = `Showing ${slice.length} of ${total}`;
-    }
-
-    el('shg_pageinfo').textContent = `Page ${shgPage} / ${totalPages}`;
-    el('shg_prev').disabled = (shgPage <= 1);
-    el('shg_next').disabled = (shgPage >= totalPages);
+    if (!data.rows.length) showTableMessage('No SHGs found for the selected filters.');
+    const start = data.rows.length ? offset + 1 : 0;
+    const end = data.rows.length ? offset + data.rows.length : 0;
+    const range = `Showing ${fmt(start)}–${fmt(end)} of ${fmt(data.total)} SHGs`;
+    el('shg_total').textContent = `Total SHGs: ${fmt(data.total_shgs)}`;
+    el('shg_count').textContent = range;
+    el('shg_range').textContent = range + (data.total !== data.total_shgs ? ` (filtered from ${fmt(data.total_shgs)})` : '');
+    el('shg_pageinfo').textContent = `Page ${fmt(shgPage)} / ${fmt(shgPages)}`;
+    setPager(false);
   }
 
-  function rebuildAndRender(){
-    applyFilter();
-    renderPage();
+  function showTableMessage(message) {
+    const tbody = document.querySelector('#shg_tbl tbody');
+    tbody.replaceChildren();
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = fields.length + 1;
+    td.textContent = message;
+    td.style.textAlign = 'center';
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  }
+
+  function selectScope(select, value) {
+    const match = Array.from(select.options).find(o => o.value.trim().toLowerCase() === String(value).trim().toLowerCase());
+    if (!match) throw new Error('Assigned geography is not present in the SHG Master: ' + value);
+    select.value = match.value;
+    select.disabled = true;
   }
 
   async function init() {
@@ -622,27 +635,25 @@
     let scope = {role:null,state:null,district:null,block:null};
     try{
       const r = await fetch('/master/shg/scope', {credentials:'same-origin'});
-      if(r.ok) scope = await r.json();
-    }catch(e){}
+      if(!r.ok) throw new Error('Unable to load jurisdiction.');
+      scope = await r.json();
+    }catch(e){ throw new Error('Unable to load jurisdiction.'); }
 
     await loadOptions(el('shg_state'), '/master/shg/states', 'All States');
 
     // Apply scope locks
     if(scope.state){
-      el('shg_state').value = scope.state;
-      el('shg_state').disabled = true;
+      selectScope(el('shg_state'), scope.state);
     }
     await refreshDistricts();
 
     if(scope.district){
-      el('shg_district').value = scope.district;
-      el('shg_district').disabled = true;
+      selectScope(el('shg_district'), scope.district);
     }
     await refreshBlocks();
 
     if(scope.block){
-      el('shg_block').value = scope.block;
-      el('shg_block').disabled = true;
+      selectScope(el('shg_block'), scope.block);
     }
     await refreshGPs();
   }
@@ -676,72 +687,81 @@
     await loadOptions(el('shg_village'), url, 'All Villages');
   }
 
-  async function doSearch() {
-    const s = el('shg_state').value;
-    const d = el('shg_district').value;
-    const b = el('shg_block').value;
-    const gp = el('shg_gp').value;
-    const v = el('shg_village').value;
-    const limit = Math.max(10, Math.min(500, parseInt(el('shg_limit').value || '100', 10)));
-
-    const params = new URLSearchParams();
-    if (s) params.set('state', s);
-    if (d) params.set('district', d);
-    if (b) params.set('block', b);
-    if (gp) params.set('gp', gp);
-    if (v) params.set('village', v);
-    params.set('limit', String(limit));
-
-    const res = await fetch('/master/shg/search?' + params.toString(), {credentials: 'same-origin'});
-    const rows = await res.json();
-
-    // store fetched rows
-    shgRawRows = Array.isArray(rows) ? rows : [];
-    shgPage = 1; // reset paging on new fetch
-    rebuildAndRender();
+  async function loadPage(page = 1) {
+    const id = ++requestId;
+    shgPage = page;
+    setPager(true);
+    el('shg_count').textContent = 'Loading…';
+    const params = new URLSearchParams(appliedGeo);
+    params.set('page', String(page));
+    params.set('page_size', String(shgPerPage));
+    const q = el('shg_search_text').value.trim();
+    if (q) params.set('q', q);
+    try {
+      const res = await fetch('/master/shg/summary/search?' + params.toString(), {
+        credentials: 'same-origin', headers: {'Accept': 'application/json'}
+      });
+      if (!res.ok) throw new Error('Unable to load SHG summary.');
+      const data = await res.json();
+      if (id !== requestId) return;
+      // A concurrent data change can make the requested page out of range.
+      if (data.page > data.pages) return loadPage(data.pages);
+      renderPage(data);
+    } catch (error) {
+      if (id !== requestId) return;
+      el('shg_total').textContent = 'Total SHGs: —';
+      el('shg_count').textContent = 'Unable to load results';
+      el('shg_range').textContent = 'Please try Search again.';
+      el('shg_pageinfo').textContent = 'Page —';
+      showTableMessage(error.message);
+      setPager(true);
+    }
   }
 
-  /* =========================
-     Event bindings (existing)
-     ========================= */
-  el('shg_state').addEventListener('change', refreshDistricts);
-  el('shg_district').addEventListener('change', refreshBlocks);
-  el('shg_block').addEventListener('change', refreshGPs);
-  el('shg_gp').addEventListener('change', refreshVillages);
+  function doSearch() {
+    clearTimeout(searchTimer);
+    appliedGeo = {};
+    for (const field of ['state','district','block','gp','village']) {
+      const value = el('shg_' + field).value;
+      if (value) appliedGeo[field] = value;
+    }
+    return loadPage(1);
+  }
+
+  function showGeoError(error) {
+    el('shg_count').textContent = error.message;
+    el('shg_range').textContent = 'Please reload and try again.';
+    setPager(true);
+  }
+  el('shg_state').addEventListener('change', () => refreshDistricts().catch(showGeoError));
+  el('shg_district').addEventListener('change', () => refreshBlocks().catch(showGeoError));
+  el('shg_block').addEventListener('change', () => refreshGPs().catch(showGeoError));
+  el('shg_gp').addEventListener('change', () => refreshVillages().catch(showGeoError));
   el('shg_search_btn').addEventListener('click', doSearch);
-
-  /* =========================
-      NEW controls bindings
-     ========================= */
-  el('shg_search_text').addEventListener('input', (e) => {
-    shgQuery = e.target.value || "";
-    shgPage = 1;
-    rebuildAndRender();
+  el('shg_search_text').addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    requestId++;
+    setPager(true);
+    searchTimer = setTimeout(() => loadPage(1), 300);
   });
-
   el('shg_rows_per_page').addEventListener('change', (e) => {
-    const v = parseInt(e.target.value, 10);
-    shgPerPage = [10,25,50,100].includes(v) ? v : 25;
-    shgPage = 1;
-    rebuildAndRender();
+    clearTimeout(searchTimer);
+    shgPerPage = Number(e.target.value);
+    loadPage(1);
   });
-
-  el('shg_prev').addEventListener('click', () => {
-    if (shgPage > 1){
-      shgPage -= 1;
-      renderPage();
-    }
-  });
-
-  el('shg_next').addEventListener('click', () => {
-    const totalPages = Math.max(1, Math.ceil(shgFiltered.length / shgPerPage));
-    if (shgPage < totalPages){
-      shgPage += 1;
-      renderPage();
-    }
-  });
-
-  // Boot
-  init().then(doSearch);
+  el('shg_first').addEventListener('click', () => loadPage(1));
+  el('shg_prev').addEventListener('click', () => loadPage(Math.max(1, shgPage - 1)));
+  el('shg_next').addEventListener('click', () => loadPage(Math.min(shgPages, shgPage + 1)));
+  el('shg_last').addEventListener('click', () => loadPage(shgPages));
+  setPager(true);
+  el('shg_search_btn').disabled = true;
+  el('shg_search_text').disabled = true;
+  el('shg_rows_per_page').disabled = true;
+  init().then(() => {
+    el('shg_search_btn').disabled = false;
+    el('shg_search_text').disabled = false;
+    el('shg_rows_per_page').disabled = false;
+    return doSearch();
+  }).catch(showGeoError);
 </script>
 {% endblock %}
