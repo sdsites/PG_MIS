@@ -836,8 +836,8 @@
         </div>
 
         <div class="info-box">
-          <small>Village</small>
-          <strong>{{ pg.Village or pg.village or '-' }}</strong>
+          <small>Village/Para</small>
+          <strong>{{ (pg.villages|join(', ') if pg.villages else (pg.Village or pg.village or '-')) }}</strong>
         </div>
 
         <div class="info-box">

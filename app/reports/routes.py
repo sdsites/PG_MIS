@@ -1,4 +1,5 @@
-﻿from services.audit_engine import AuditLogger
+﻿from app.pg_geography import pg_villages, village_display, add_village_filter
+from services.audit_engine import AuditLogger
 import os
 import re
 from flask import Blueprint, render_template, request, redirect, url_for, flash, session, jsonify, current_app, send_file, g
@@ -141,7 +142,7 @@ def _reports_hub_defaults_from_session(db):
                 "District": 1,
                 "Block": 1,
                 "Gram Panchayat": 1,
-                "Village": 1,
+                "Village": 1, "villages": 1, "pg_code": 1,
                 "clf_id": 1,
                 "assigned_clf_user_id": 1,
                 "assigned_clf_username": 1,
@@ -169,7 +170,7 @@ def _reports_hub_defaults_from_session(db):
                 "District": 1,
                 "Block": 1,
                 "Gram Panchayat": 1,
-                "Village": 1,
+                "Village": 1, "villages": 1, "pg_code": 1,
                 "clf_id": 1,
                 "assigned_clf_user_id": 1,
                 "assigned_clf_username": 1,
@@ -241,7 +242,7 @@ def _reports_hub_defaults_from_session(db):
                 "block": pg.get("Block") or "",
                 "clf": clf_name,
                 "gp": pg.get("Gram Panchayat") or "",
-                "village": pg.get("Village") or "",
+                "village": pg_villages(pg)[0] if len(pg_villages(pg)) == 1 else "",
                 "pg_name": pg.get("name") or "",
             })
 
@@ -511,7 +512,7 @@ def reports_hub_filter_options():
         mongo_filter["Gram Panchayat"] = gp
 
     if village:
-        mongo_filter["Village"] = village
+        add_village_filter(mongo_filter, village)
 
 
     if level == "clf":
@@ -585,7 +586,7 @@ def reports_hub_filter_options():
     selected_field = field_map[level]
 
     try:
-        rows = db.pgs.distinct(selected_field, mongo_filter)
+        rows = _distinct_pg_values(db, mongo_filter, selected_field)
 
         options = sorted([
             str(row).strip()
@@ -639,7 +640,7 @@ def _pgs_in_scope(db, base_match: dict, filters: dict):
     "District": 1,
     "Block": 1,
     "Gram Panchayat": 1,
-    "Village": 1,
+    "Village": 1, "villages": 1, "pg_code": 1,
     "clf_id": 1,
 },
     ))
@@ -770,7 +771,7 @@ def export_members_csv():
     w = csv.writer(mem)
     if group_by:
         def gkey(pg):
-            return {"district": pg.get("District"), "block": pg.get("Block"), "gp": pg.get("Gram Panchayat"), "village": pg.get("Village"), "pg": pg.get("name")}.get(group_by, "") or ""
+            return {"district": pg.get("District"), "block": pg.get("Block"), "gp": pg.get("Gram Panchayat"), "village": village_display(pg), "pg": pg.get("name")}.get(group_by, "") or ""
         agg = {}
         for mdoc in db.pg_members.find(match, {"pg_id": 1}):
             pg = pg_by_id.get(mdoc.get("pg_id")) or {}
@@ -780,20 +781,20 @@ def export_members_csv():
         for key in sorted(agg):
             w.writerow([key, agg[key]])
     else:
-        fields = ["PG Name", "State", "District", "Block", "Gram Panchayat", "Village", "Member Name", "SHG Name", "Category", "Contact", "Crop (Agri)", "FFS Module", "ARDD Activity", "ARDD Unit", "Fishery Activity"]
+        fields = ["PG Name", "State", "District", "Block", "Gram Panchayat", "Village", "Member Name", "SHG Name", "Category", "Contact", "Crop (Agri)", "FFS Module", "ARDD Activity", "ARDD Unit", "Fishery Activity", "PG Code"]
         w.writerow(fields)
         for mdoc in db.pg_members.find(match).sort([("name", 1)]):
             pg = pg_by_id.get(mdoc.get("pg_id")) or {}
             master, contact = _member_export_contact(db, mdoc)
             w.writerow([
                 pg.get("name") or "", pg.get("State") or "", pg.get("District") or "",
-                pg.get("Block") or "", pg.get("Gram Panchayat") or "", pg.get("Village") or "",
+                pg.get("Block") or "", pg.get("Gram Panchayat") or "", village_display(pg),
                 mdoc.get("name") or mdoc.get("member_name") or master.get("Member Name") or master.get("member_name") or "",
                 mdoc.get("shg_name") or master.get("SHG Name") or master.get("SHG_Name") or master.get("shg_name") or "",
                 mdoc.get("category") or master.get("Category") or master.get("Social Category") or "",
                 contact, mdoc.get("agri_crop") or "", mdoc.get("agri_ffs_module") or "",
                 mdoc.get("ardd_activity") or "", mdoc.get("ardd_unit") or "",
-                mdoc.get("fishery_activity") or "",
+                mdoc.get("fishery_activity") or "", pg.get("pg_code") or "",
             ])
     mem.seek(0)
     return current_app.response_class(_csv_text(mem), mimetype="text/csv; charset=utf-8", headers={"Content-Disposition": "attachment; filename=members.csv"})
@@ -976,7 +977,7 @@ def export_cashbook_csv():
             if group_by == "gp":
                 return pg.get("Gram Panchayat") or ""
             if group_by == "village":
-                return pg.get("Village") or ""
+                return village_display(pg)
             if group_by == "pg":
                 return pg.get("name") or ""
             return ""
@@ -1100,6 +1101,7 @@ def export_cashbook_csv():
             "Receipt Rows",
             "Payment Rows",
             "Contra Entries",
+            "PG Code",
         ])
 
         for doc in db.pg_cashbooks.find(match).sort([("year", -1), ("month", -1)]):
@@ -1112,7 +1114,7 @@ def export_cashbook_csv():
                 pg.get("District") or "",
                 pg.get("Block") or "",
                 pg.get("Gram Panchayat") or "",
-                pg.get("Village") or "",
+                village_display(pg),
                 doc.get("year") or "",
                 doc.get("month") or "",
 
@@ -1139,6 +1141,7 @@ def export_cashbook_csv():
                 s["receipt_count"],
                 s["payment_count"],
                 s["contra_count"],
+                pg.get("pg_code") or "",
             ])
 
     mem.seek(0)
@@ -1181,7 +1184,7 @@ def export_loans_csv():
     w = csv.writer(mem)
     if group_by:
         def gkey(pg):
-            return {"district": pg.get("District"), "block": pg.get("Block"), "gp": pg.get("Gram Panchayat"), "village": pg.get("Village"), "pg": pg.get("name")}.get(group_by, "") or ""
+            return {"district": pg.get("District"), "block": pg.get("Block"), "gp": pg.get("Gram Panchayat"), "village": village_display(pg), "pg": pg.get("name")}.get(group_by, "") or ""
         agg = {}
         for _kind, doc in loans:
             pg = pg_by_id.get(doc.get("pg_id")) or {}
@@ -1196,7 +1199,7 @@ def export_loans_csv():
             item = agg[key]
             w.writerow([key, item["loans"], item["active"], round(item["principal"], 2), round(item["outstanding"], 2)])
     else:
-        w.writerow(["PG Name", "State", "District", "Block", "GP", "Village", "Loan Type", "Loan No", "Member Name", "Member ID", "Lender", "Purpose", "Principal", "Outstanding", "Status", "Created At"])
+        w.writerow(["PG Name", "State", "District", "Block", "GP", "Village", "Loan Type", "Loan No", "Member Name", "Member ID", "Lender", "Purpose", "Principal", "Outstanding", "Status", "Created At", "PG Code"])
         def loan_created_sort(pair):
             created_at = pair[1].get("created_at")
             try:
@@ -1207,7 +1210,7 @@ def export_loans_csv():
             pg = pg_by_id.get(doc.get("pg_id")) or {}
             member_id = str(doc.get("member_id") or "")
             created = doc.get("created_at")
-            w.writerow([pg.get("name") or "", pg.get("State") or "", pg.get("District") or "", pg.get("Block") or "", pg.get("Gram Panchayat") or "", pg.get("Village") or "", kind, doc.get("loan_no") or "", (doc.get("member_name") or member_map.get(member_id) or "") if kind == "Member" else "", member_id if kind == "Member" else "", doc.get("lender") or doc.get("source") or "", doc.get("purpose") or "", round(principal(doc), 2), round(outstanding(doc), 2), doc.get("status") or "", created.strftime("%Y-%m-%d") if hasattr(created, "strftime") else (created or "")])
+            w.writerow([pg.get("name") or "", pg.get("State") or "", pg.get("District") or "", pg.get("Block") or "", pg.get("Gram Panchayat") or "", village_display(pg), kind, doc.get("loan_no") or "", (doc.get("member_name") or member_map.get(member_id) or "") if kind == "Member" else "", member_id if kind == "Member" else "", doc.get("lender") or doc.get("source") or "", doc.get("purpose") or "", round(principal(doc), 2), round(outstanding(doc), 2), doc.get("status") or "", created.strftime("%Y-%m-%d") if hasattr(created, "strftime") else (created or ""), pg.get("pg_code") or ""])
     mem.seek(0)
     return current_app.response_class(_csv_text(mem), mimetype="text/csv; charset=utf-8", headers={"Content-Disposition": "attachment; filename=loans.csv"})
 
@@ -1241,7 +1244,7 @@ def export_turnover_csv():
     w = csv.writer(mem)
     if group_by:
         def gkey(pg):
-            return {"district": pg.get("District"), "block": pg.get("Block"), "gp": pg.get("Gram Panchayat"), "village": pg.get("Village"), "pg": pg.get("name")}.get(group_by, "") or ""
+            return {"district": pg.get("District"), "block": pg.get("Block"), "gp": pg.get("Gram Panchayat"), "village": village_display(pg), "pg": pg.get("name")}.get(group_by, "") or ""
         agg = {}
         for doc, _source in all_rows:
             pg = pg_by_id.get(doc.get("pg_id")) or {}
@@ -1252,10 +1255,10 @@ def export_turnover_csv():
         for key in sorted(agg):
             w.writerow([key, agg[key]["months"], round(agg[key]["turnover"], 2)])
     else:
-        w.writerow(["PG Name", "State", "District", "Block", "GP", "Village", "Year", "Month", "Turnover", "Source"])
+        w.writerow(["PG Name", "State", "District", "Block", "GP", "Village", "Year", "Month", "Turnover", "Source", "PG Code"])
         for doc, source in sorted(all_rows, key=lambda pair: (pair[0].get("year") or 0, pair[0].get("month") or 0), reverse=True):
             pg = pg_by_id.get(doc.get("pg_id")) or {}
-            w.writerow([pg.get("name") or "", pg.get("State") or "", pg.get("District") or "", pg.get("Block") or "", pg.get("Gram Panchayat") or "", pg.get("Village") or "", doc.get("year") or "", doc.get("month") or "", round(tv(doc), 2), source])
+            w.writerow([pg.get("name") or "", pg.get("State") or "", pg.get("District") or "", pg.get("Block") or "", pg.get("Gram Panchayat") or "", village_display(pg), doc.get("year") or "", doc.get("month") or "", round(tv(doc), 2), source, pg.get("pg_code") or ""])
     mem.seek(0)
     return current_app.response_class(_csv_text(mem), mimetype="text/csv; charset=utf-8", headers={"Content-Disposition": "attachment; filename=turnover.csv"})
 
@@ -1644,10 +1647,11 @@ def _state_dashboard_pg_row(db, pg):
     return {
         "id": pg_id,
         "name": pg.get("name") or pg.get("pg_name") or "-",
+        "pg_code": pg.get("pg_code") or "",
         "sector": pg.get("sector") or "-",
         "district": pg.get("District") or _name("districts", pg.get("district_id")) or "-",
         "block": pg.get("Block") or _name("blocks", pg.get("block_id")) or "-",
-        "village": pg.get("Village") or pg.get("village") or "-",
+        "village": village_display(pg) or "-",
         "gp": pg.get("Gram Panchayat") or pg.get("gp") or "-",
         "member_details_url": url_for("reports.state_dashboard_pg_members", pg_id=pg_id) if pg_id else "",
     }
@@ -1675,7 +1679,7 @@ def _state_dashboard_build_details(db, pg_match, pg_ids, detail_key, search_quer
         "sector": 1,
         "District": 1,
         "Block": 1,
-        "Village": 1,
+        "Village": 1, "villages": 1, "pg_code": 1,
         "Gram Panchayat": 1,
         "district_id": 1,
         "block_id": 1,
@@ -1694,6 +1698,8 @@ def _state_dashboard_build_details(db, pg_match, pg_ids, detail_key, search_quer
                 {"District": {"$regex": safe_q, "$options": "i"}},
                 {"Block": {"$regex": safe_q, "$options": "i"}},
                 {"Village": {"$regex": safe_q, "$options": "i"}},
+                {"villages": {"$regex": safe_q, "$options": "i"}},
+                {"pg_code": {"$regex": safe_q, "$options": "i"}},
                 {"Gram Panchayat": {"$regex": safe_q, "$options": "i"}},
             ]
         }
@@ -2158,7 +2164,7 @@ def _state_dashboard_clf_summary(db, pg_match):
                 "_id": 1,
                 "name": 1,
                 "pg_name": 1,
-                "Village": 1,
+                "Village": 1, "villages": 1, "pg_code": 1,
                 "village": 1,
                 "village_name": 1,
                 "Village Name": 1,
@@ -2168,19 +2174,9 @@ def _state_dashboard_clf_summary(db, pg_match):
         village_set = set()
 
         for pg in mapped_pgs:
-            village_name = (
-                pg.get("Village")
-                or pg.get("village")
-                or pg.get("village_name")
-                or pg.get("Village Name")
-                or ""
-            )
-
-            village_name = str(village_name).strip()
-
-            if village_name:
-                village_set.add(village_name.lower())
-                all_villages.add(village_name.lower())
+            for village_name in pg_villages(pg):
+                village_set.add(village_name.casefold())
+                all_villages.add(village_name.casefold())
 
         pg_count = len(mapped_pgs)
         village_count = len(village_set)
@@ -2941,7 +2937,7 @@ def export_scope_csv():
         "GP", "VILLAGE",
         "TURNOVER_TOTAL", "PROFIT_LOSS_TOTAL",
         "HAS_GRANTS", "GRANTS_RECEIVED_TOTAL",
-        "LAKHPATI_DIDI_COUNT",
+        "LAKHPATI_DIDI_COUNT", "PG_CODE",
     ])
     for p in pgs:
         pid = str(p.get("_id"))
@@ -2954,12 +2950,13 @@ def export_scope_csv():
             str(p.get("block_id") or ""),
             str(p.get("clf_id") or ""),
             p.get("GP") or p.get("gp") or "",
-            p.get("Village") or p.get("village") or "",
+            village_display(p),
             inr(turnover_by_pg.get(pid, 0.0)),
             inr(profit_by_pg.get(pid, 0.0)),
             "Yes" if gt > 0 else "No",
             inr(gt),
             lakhpati_by_pg.get(pid, 0),
+            p.get("pg_code") or "",
         ])
 
     return Response(
@@ -4783,7 +4780,13 @@ def _period_range(period: str):
 
 def _distinct_pg_values(db, match_pg, field):
     try:
-        vals = db.pgs.distinct(field, match_pg or {})
+        match_pg = dict(match_pg or {})
+        if "Village" in match_pg:
+            add_village_filter(match_pg, match_pg.pop("Village"))
+        if field == "Village":
+            vals = [v for pg in db.pgs.find(match_pg, {"Village": 1, "villages": 1, "village": 1, "village_name": 1, "Village Name": 1}) for v in pg_villages(pg)]
+        else:
+            vals = db.pgs.distinct(field, match_pg)
         vals = [v for v in vals if isinstance(v, str) and v.strip()]
         return sorted(set(vals))
     except Exception:
@@ -4814,7 +4817,7 @@ def _pg_match_with_filters(db, base_match: dict, filters: dict):
         match["Gram Panchayat"] = gp
 
     if village:
-        match["Village"] = village
+        add_village_filter(match, village)
 
     if clf:
         try:
@@ -4870,7 +4873,7 @@ def lakhpati_report():
     pgs = list(
         db.pgs.find(
             match_pg,
-            {"name": 1, "State": 1, "District": 1, "Block": 1, "Gram Panchayat": 1, "Village": 1}
+            {"name": 1, "State": 1, "District": 1, "Block": 1, "Gram Panchayat": 1, "Village": 1, "villages": 1, "pg_code": 1}
         ).sort([("name", 1)])
     )
     pg_by_id = {p["_id"]: p for p in pgs}
@@ -4899,7 +4902,7 @@ def lakhpati_report():
             "district": pg.get("District") or "",
             "block": pg.get("Block") or "",
             "gp": pg.get("Gram Panchayat") or "",
-            "village": pg.get("Village") or "",
+            "village": village_display(pg),
             "created_at": (m.get("created_at").strftime("%Y-%m-%d") if m.get("created_at") else ""),
         })
 
@@ -5014,7 +5017,7 @@ def export_lakhpati_csv():
     if role in ("PG_DATA_ENTRY", "CADRE_CC") and session.get("pg_id") and ObjectId.is_valid(session.get("pg_id")):
         match_pg["_id"] = ObjectId(session.get("pg_id"))
 
-    pgs = list(db.pgs.find(match_pg, {"name": 1, "State": 1, "District": 1, "Block": 1, "Gram Panchayat": 1, "Village": 1}))
+    pgs = list(db.pgs.find(match_pg, {"name": 1, "State": 1, "District": 1, "Block": 1, "Gram Panchayat": 1, "Village": 1, "villages": 1, "pg_code": 1}))
     pg_by_id = {p["_id"]: p for p in pgs}
     pg_ids = list(pg_by_id.keys())
 
@@ -5037,7 +5040,7 @@ def export_lakhpati_csv():
         if group_by.lower() in ("pg", "pg_name", "pgname"):
             return pg_doc.get("name") or ""
         if group_by in ("State", "District", "Block", "Gram Panchayat", "Village"):
-            return pg_doc.get(group_by) or ""
+            return village_display(pg_doc) if group_by == "Village" else (pg_doc.get(group_by) or "")
         return ""
 
     if mode == "summary" and group_by:
@@ -5077,7 +5080,7 @@ def export_lakhpati_csv():
             pg.get("District") or "",
             pg.get("Block") or "",
             pg.get("Gram Panchayat") or "",
-            pg.get("Village") or "",
+            village_display(pg),
             (m.get("created_at").strftime("%Y-%m-%d") if m.get("created_at") else ""),
         ])
     output.seek(0)
@@ -5161,7 +5164,7 @@ def grants_report():
 
     pgs = list(db.pgs.find(match_pg, {
         "name": 1, "State": 1, "District": 1, "Block": 1,
-        "Gram Panchayat": 1, "Village": 1, "clf_id": 1, "CLF_id": 1,
+        "Gram Panchayat": 1, "Village": 1, "villages": 1, "pg_code": 1, "clf_id": 1, "CLF_id": 1,
         "clfId": 1, "mapped_clf_id": 1, "assigned_clf_id": 1,
         "clf_name": 1, "mapped_clf_name": 1, "assigned_clf_name": 1,
         "CLF Name": 1, "CLF": 1,
@@ -5202,7 +5205,7 @@ def grants_report():
             "District": pg.get("District") or "",
             "Block": pg.get("Block") or "",
             "Gram Panchayat": pg.get("Gram Panchayat") or "",
-            "Village": pg.get("Village") or "",
+            "Village": village_display(pg),
             "CLF": pg.get("_report_clf_name") or "",
             "Category": g.get("category") or "",
             "Source": g.get("source") or "",
@@ -5317,7 +5320,7 @@ def export_grants_csv():
 
     pgs = list(db.pgs.find(match_pg, {
         "name": 1, "State": 1, "District": 1, "Block": 1,
-        "Gram Panchayat": 1, "Village": 1, "clf_id": 1, "CLF_id": 1,
+        "Gram Panchayat": 1, "Village": 1, "villages": 1, "pg_code": 1, "clf_id": 1, "CLF_id": 1,
         "clfId": 1, "mapped_clf_id": 1, "assigned_clf_id": 1,
         "clf_name": 1, "mapped_clf_name": 1, "assigned_clf_name": 1,
         "CLF Name": 1, "CLF": 1,
@@ -5346,7 +5349,7 @@ def export_grants_csv():
         if group_by.strip().lower() == "clf":
             return pg_doc.get("_report_clf_name") or ""
         if group_by in ("State", "District", "Block", "Gram Panchayat", "Village"):
-            return pg_doc.get(group_by) or ""
+            return village_display(pg_doc) if group_by == "Village" else (pg_doc.get(group_by) or "")
         return ""
 
     import csv
@@ -5370,7 +5373,7 @@ def export_grants_csv():
             pg.get("District") or "",
             pg.get("Block") or "",
             pg.get("Gram Panchayat") or "",
-            pg.get("Village") or "",
+            village_display(pg),
             pg.get("_report_clf_name") or "",
             g.get("category") or "",
             g.get("source") or "",
@@ -5437,7 +5440,7 @@ def pg_overall_report():
     pgs = list(
         db.pgs.find(
             match_pg,
-            {"name": 1, "State": 1, "District": 1, "Block": 1, "Gram Panchayat": 1, "Village": 1}
+            {"name": 1, "State": 1, "District": 1, "Block": 1, "Gram Panchayat": 1, "Village": 1, "villages": 1, "pg_code": 1}
         ).sort([("name", 1)]).limit(5000)
     )
 
@@ -5519,7 +5522,7 @@ def pg_overall_report():
                     "district": p.get("District") or "",
                     "block": p.get("Block") or "",
                     "gp": p.get("Gram Panchayat") or "",
-                    "village": p.get("Village") or "",
+                    "village": village_display(p),
                 }
                 for p in pgs
             ],
@@ -5653,8 +5656,9 @@ def pg_overall_download():
             # 1) PG profile
             buf = io.StringIO()
             w = csv.writer(buf)
-            fieldnames = ["_id", "name", "State", "District", "Block", "Gram Panchayat", "Village", "clf_id", "block_id", "district_id", "state_id", "status", "created_at", "updated_at"]
+            fieldnames = ["_id", "name", "State", "District", "Block", "Gram Panchayat", "Village", "clf_id", "block_id", "district_id", "state_id", "status", "created_at", "updated_at", "pg_code"]
             doc = {k: pg.get(k) for k in fieldnames}
+            doc["Village"] = village_display(pg)
             doc["_id"] = str(doc.get("_id"))
             for k in ("state_id", "district_id", "block_id", "clf_id"):
                 if doc.get(k) is not None:

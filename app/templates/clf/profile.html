@@ -577,7 +577,7 @@
             <tr>
               <th style="width:80px;">#</th>
               <th>PG Name</th>
-              <th>Village</th>
+              <th>Village/Para</th>
               <th>Gram Panchayat</th>
               <th>Block</th>
             </tr>
@@ -591,7 +591,7 @@
                   {{ pg.get('Name of PG') or pg.get('pg_name') or pg.get('name') or '-' }}
                 </td>
                 <td>
-                  {{ pg.get('Village') or pg.get('village') or pg.get('village_name') or pg.get('Village Name') or '-' }}
+                  {{ (pg.villages|join(', ') if pg.villages else (pg.get('Village') or pg.get('village') or pg.get('village_name') or pg.get('Village Name') or '-')) }}
                 </td>
                 <td>
                   {{ pg.get('Gram Panchayat') or pg.get('gram_panchayat') or pg.get('gp_name') or '-' }}

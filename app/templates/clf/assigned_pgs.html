@@ -721,7 +721,7 @@
             <th style="width:60px;">#</th>
             <th style="min-width:210px;">PG</th>
             <th style="min-width:160px;">Gram Panchayat</th>
-            <th style="min-width:150px;">Village</th>
+            <th style="min-width:150px;">Village/Para</th>
             <th style="min-width:150px;">PG Registration</th>
             <th style="min-width:140px;">Membership</th>
             <th style="width:300px; min-width:300px;">Action</th>
@@ -739,7 +739,7 @@
                 data-pg-id="{{ pg._id }}"
                 data-reg-status="{{ reg_status }}"
                 data-mem-status="{{ mem_status }}"
-                data-search="{{ (pg.name or pg.pg_name or '')|lower }} {{ (pg['Gram Panchayat'] or '')|lower }} {{ (pg.Village or pg.village or '')|lower }} {{ reg_status|lower }} {{ mem_status|lower }}"
+                data-search="{{ (pg.name or pg.pg_name or '')|lower }} {{ (pg['Gram Panchayat'] or '')|lower }} {{ ((pg.villages|join(', ') if pg.villages else (pg.Village or pg.village or '')))|lower }} {{ reg_status|lower }} {{ mem_status|lower }}"
               >
               <td>{{ loop.index }}</td>
 
@@ -754,7 +754,7 @@
               </td>
 
               <td>
-                <div class="location-main">{{ pg.Village or pg.village or '-' }}</div>
+                <div class="location-main">{{ (pg.villages|join(', ') if pg.villages else (pg.Village or pg.village or '-')) }}</div>
               </td>
 
               <td>
@@ -829,7 +829,7 @@
               data-pg-id="{{ pg._id }}"
               data-reg-status="{{ reg_status }}"
               data-mem-status="{{ mem_status }}"
-              data-search="{{ (pg.name or pg.pg_name or '')|lower }} {{ (pg['Gram Panchayat'] or '')|lower }} {{ (pg.Village or pg.village or '')|lower }} {{ reg_status|lower }} {{ mem_status|lower }}"
+              data-search="{{ (pg.name or pg.pg_name or '')|lower }} {{ (pg['Gram Panchayat'] or '')|lower }} {{ ((pg.villages|join(', ') if pg.villages else (pg.Village or pg.village or '')))|lower }} {{ reg_status|lower }} {{ mem_status|lower }}"
             >
           <div class="mobile-card-head">
               <div class="pg-identity">
@@ -849,7 +849,7 @@
 
           <div class="mobile-info">
             <div><strong>Gram Panchayat:</strong> {{ pg['Gram Panchayat'] or '-' }}</div>
-            <div><strong>Village:</strong> {{ pg.Village or pg.village or '-' }}</div>
+            <div><strong>Village/Para:</strong> {{ (pg.villages|join(', ') if pg.villages else (pg.Village or pg.village or '-')) }}</div>
             <div><strong>PG Registration:</strong> {{ reg_status|capitalize }}</div>
             <div><strong>Membership:</strong> {{ mem_status|capitalize }}</div>
           </div>

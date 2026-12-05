@@ -1,3 +1,4 @@
+from app.pg_geography import pg_villages
 from services.audit_engine import AuditLogger
 from flask import Blueprint, render_template, request, redirect, url_for, flash, session, current_app, jsonify, send_file, abort, g
 from bson import ObjectId
@@ -1228,7 +1229,7 @@ def mobile_cadre_assigned_pgs():
                 "Block": 1,
                 "block_name": 1,
                 "District": 1,
-                "Village": 1,
+                "Village": 1, "villages": 1, "pg_code": 1,
             },
         ).sort("name", 1)
     ) if assigned_pg_ids else []
@@ -1242,6 +1243,8 @@ def mobile_cadre_assigned_pgs():
             "Block": pg.get("Block") or pg.get("block_name") or "",
             "District": pg.get("District") or "",
             "Village": pg.get("Village") or "",
+            "villages": pg_villages(pg),
+            "pg_code": pg.get("pg_code") or "",
         })
 
     return jsonify({
@@ -1465,19 +1468,174 @@ def _verify_state_password_csrf():
         abort(403)
 
 
+# User management presentation helpers. No changes to authentication or write policies.
+_USER_VIEW_FIELDS = {
+    key: 1 for key in (
+        "username", "role", "status", "last_login", "full_name", "name", "email", "phone",
+        "state_id", "district_id", "block_id", "clf_id", "pg_id", "assigned_pg_ids",
+        "created_at", "created_by", "password_reset_at", "password_reset_by",
+    )
+}
+_USER_GEOGRAPHY = (
+    ("state_id", "states", "State", ("name", "state_name", "State")),
+    ("district_id", "districts", "District", ("name", "district_name", "District")),
+    ("block_id", "blocks", "Block", ("name", "block_name", "Block")),
+    ("clf_id", "clfs", "CLF", ("name", "clf_name", "CLF Name")),
+    ("pg_id", "pgs", "Producer Group", ("name", "pg_name", "PG Name")),
+)
+
+
+def _user_role_label(value):
+    from ..constants import ROLE_LABELS
+    value = str(value or "")
+    return ROLE_LABELS.get(value, value or "Unknown role")
+
+
+def _user_display_date(value):
+    if isinstance(value, datetime):
+        ist = timezone(timedelta(hours=5, minutes=30))
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.astimezone(ist).strftime("%d %b %Y, %I:%M %p IST")
+    return str(value) if value else "Not recorded"
+
+
+def _user_ref_key(value):
+    if not value:
+        return ""
+    oid = _to_object_id(value)
+    return str(oid) if oid else str(value)
+
+
+def _user_ref_values(values):
+    if not isinstance(values, (list, tuple)):
+        values = [values] if values else []
+    return list(dict.fromkeys(_user_ref_key(v) for v in values if v))
+
+
+def _user_ref_query_values(values):
+    result = []
+    for value in values:
+        if value:
+            result.append(str(value))
+            oid = _to_object_id(value)
+            if oid:
+                result.append(oid)
+    return list(dict.fromkeys(result))
+
+
+def _user_management_rows(db, users, scope):
+    """Resolve only references from already-authorized user records, in batches."""
+    maps = {}
+    for field, collection, label, name_fields in _USER_GEOGRAPHY:
+        keys = {_user_ref_key(u.get(field)) for u in users if u.get(field)}
+        if field == "pg_id":
+            keys.update(k for u in users for k in _user_ref_values(u.get("assigned_pg_ids")))
+        refs = _user_ref_query_values(keys)
+        maps[field] = {}
+        if refs:
+            for doc in getattr(db, collection).find({"_id": {"$in": refs}}, {k: 1 for k in name_fields}):
+                name = next((str(doc[k]) for k in name_fields if doc.get(k)), None)
+                if name:
+                    maps[field][_user_ref_key(doc["_id"])] = name
+
+    # Older created_by values contain only the creator's role, not a user ID.
+    # Resolve actual account references only when the creator is within the same scope.
+    actor_keys = {_user_ref_key(u.get("created_by")) for u in users if _to_object_id(u.get("created_by"))}
+    actor_refs = _user_ref_query_values(actor_keys)
+    actors = {}
+    if actor_refs:
+        for doc in db.users.find({**scope, "_id": {"$in": actor_refs}}, {"username": 1, "full_name": 1, "name": 1, "role": 1}):
+            name = doc.get("full_name") or doc.get("name") or doc.get("username") or "Administrator"
+            actors[_user_ref_key(doc["_id"])] = str(name) + " (" + _user_role_label(doc.get("role")) + ")"
+
+    rows = []
+    for user in users:
+        # Explicitly allowlist output. In particular, never expose a password hash.
+        row = {k: user.get(k) for k in _USER_VIEW_FIELDS}
+        row["_id"] = str(user["_id"])
+        row["display_name"] = user.get("full_name") or user.get("name") or ""
+        row["role_label"] = _user_role_label(user.get("role"))
+        row["status"] = str(user.get("status") or "active").lower()
+        row["status_label"] = row["status"].replace("_", " ").title()
+        row["last_login_label"] = _user_display_date(user.get("last_login"))
+        row["created_at_label"] = _user_display_date(user.get("created_at"))
+        row["password_reset_label"] = _user_display_date(user.get("password_reset_at"))
+        creator = user.get("created_by")
+        if _to_object_id(creator):
+            row["creator_label"] = actors.get(_user_ref_key(creator), "Administrator (name unavailable)")
+        else:
+            row["creator_label"] = _user_role_label(creator) if creator else "Not recorded"
+        for field, _, label, _ in _USER_GEOGRAPHY:
+            key = _user_ref_key(user.get(field))
+            row[field] = key
+            row[field + "_label"] = maps[field].get(key, label + " unavailable") if key else ""
+        assigned = _user_ref_values(user.get("assigned_pg_ids"))
+        row["assigned_pg_names"] = [maps["pg_id"].get(k, "Producer Group unavailable") for k in assigned]
+        rows.append(row)
+    return rows
+
+
+def _user_management_page(rows, args):
+    """Filter and paginate on the server; the browser receives only the current page."""
+    total = len(rows)
+    counts = {
+        "total": total,
+        "active": sum(u["status"] == "active" for u in rows),
+        "disabled": sum(u["status"] == "disabled" for u in rows),
+    }
+    counts["other"] = total - counts["active"] - counts["disabled"]
+    filters = {key: str(args.get(key, "")).strip()[:200] for key in ("q", "role", "state_id", "district_id", "block_id", "status")}
+    options = {}
+    for field in ("role", "state_id", "district_id", "block_id", "status"):
+        label_field = field + "_label" if field != "role" else "role_label"
+        # Dependent geography choices stay within the already authorized dataset.
+        candidates = rows
+        if field in ("district_id", "block_id") and filters["state_id"]:
+            candidates = [u for u in candidates if u["state_id"] == filters["state_id"]]
+        if field == "block_id" and filters["district_id"]:
+            candidates = [u for u in candidates if u["district_id"] == filters["district_id"]]
+        pairs = {str(u[field]): u[label_field] for u in candidates if u.get(field)}
+        options[field] = sorted(pairs.items(), key=lambda item: (item[1].casefold(), item[0]))
+        if filters[field] and filters[field] not in pairs:
+            # Keep an invalid/stale filter visible and return no matches, never broaden scope.
+            options[field].append((filters[field], "Unavailable selection"))
+
+    terms = filters["q"].casefold().split()
+    search_fields = ("username", "display_name", "role_label", "status_label", "email", "phone",
+                     "state_id_label", "district_id_label", "block_id_label", "clf_id_label", "pg_id_label")
+    matched = []
+    for row in rows:
+        if any(filters[k] and str(row.get(k) or "") != filters[k] for k in ("role", "state_id", "district_id", "block_id", "status")):
+            continue
+        haystack = " ".join(str(row.get(k) or "") for k in search_fields) + " " + " ".join(row["assigned_pg_names"])
+        if all(term in haystack.casefold() for term in terms):
+            matched.append(row)
+    try:
+        limit = int(args.get("per_page", 25))
+    except (ValueError, TypeError):
+        limit = 25
+    if limit not in (10, 25, 50, 100):
+        limit = 25
+    total_filtered = len(matched)
+    pages = max(1, (total_filtered + limit - 1) // limit)
+    try:
+        page = min(pages, max(1, int(args.get("page", 1))))
+    except (ValueError, TypeError):
+        page = 1
+    start = (page - 1) * limit
+    return {
+        "users": matched[start:start + limit], "counts": counts, "filters": filters,
+        "filter_options": options, "page": page, "pages": pages, "per_page": limit,
+        "filtered_total": total_filtered, "first_row": start + 1 if total_filtered else 0,
+        "last_row": min(start + limit, total_filtered),
+    }
+
+
 @auth_bp.route("/users/password-reset", methods=["GET", "POST"])
 @roles_required("SUPER_ADMIN", "ADMIN")
 def super_admin_password_reset():
-    """
-    SUPER_ADMIN Users panel.
-
-    New flow:
-    - First open: user dropdown + search + pagination + Continue button.
-    - After selecting user: selected user details display with Edit action.
-    - Password reset/status update now handled from edit page.
-
-    Existing endpoint name kept same so old menu url_for('auth.super_admin_password_reset') does not break.
-    """
+    """Scoped user table; existing route and legacy Super Admin POST retained."""
     db = current_app.mongo_db
     scope = _user_password_management_scope(db)
 
@@ -1524,37 +1682,14 @@ def super_admin_password_reset():
 
     
 
-    users = list(db.users.find(
-        scope,
-        {
-            "username": 1,
-            "role": 1,
-            "status": 1,
-            "last_login": 1,
-            "full_name": 1,
-            "email": 1,
-            "phone": 1,
-            "state_id": 1,
-            "district_id": 1,
-            "block_id": 1,
-            "clf_id": 1,
-            "pg_id": 1,
-            "created_at": 1,
-            "created_by": 1,
-            "password_reset_at": 1,
-        }
-    ).sort([("role", 1), ("username", 1)]))
+    # Preserve old direct user links while moving the details to the existing edit page.
+    selected_id = request.args.get("user_id")
+    if selected_id and ObjectId.is_valid(selected_id):
+        return redirect(url_for("auth.super_admin_user_edit", user_id=selected_id))
 
-    for u in users:
-        u["_id"] = str(u["_id"])
-        u["status"] = u.get("status") or "active"
-
-    
-    return render_template(
-    "user_reset_password.html",
-    users=users
-
-    )
+    users = list(db.users.find(scope, _USER_VIEW_FIELDS).sort([("role", 1), ("username", 1), ("_id", 1)]))
+    rows = _user_management_rows(db, users, scope)
+    return render_template("user_reset_password.html", **_user_management_page(rows, request.args))
 
 
 @auth_bp.route("/users/password-reset/<user_id>/edit", methods=["GET", "POST"])
@@ -1581,25 +1716,7 @@ def super_admin_user_edit(user_id):
     user_obj_id = ObjectId(user_id)
     user = db.users.find_one(
         {"_id": user_obj_id, **scope},
-        {
-            "username": 1,
-            "role": 1,
-            "status": 1,
-            "last_login": 1,
-            "full_name": 1,
-            "email": 1,
-            "phone": 1,
-            "state_id": 1,
-            "district_id": 1,
-            "block_id": 1,
-            "clf_id": 1,
-            "pg_id": 1,
-            "created_at": 1,
-            "created_by": 1,
-            "password_hash": 1,
-            "password_reset_at": 1,
-            "password_reset_by": 1,
-        }
+        {**_USER_VIEW_FIELDS, "password_hash": 1}
     )
 
     if not user:
@@ -1678,62 +1795,7 @@ def super_admin_user_edit(user_id):
             flash(str(e), "danger")
             return redirect(url_for("auth.super_admin_user_edit", user_id=user_id))
 
-    user["_id"] = str(user["_id"])
-    user["status"] = user.get("status") or "active"
-
-    def _has_value(value):
-        return value not in (None, "", [], {})
-
-    def _fmt_value(value):
-        if isinstance(value, ObjectId):
-            return str(value)
-        return value
-
-    user_summary_fields = []
-
-    # Always useful identity fields
-    user_summary_fields.append({
-        "label": "Username",
-        "value": user.get("username") or "-",
-        "type": "text",
-    })
-
-    user_summary_fields.append({
-        "label": "Role",
-        "value": user.get("role") or "-",
-        "type": "role",
-    })
-
-    user_summary_fields.append({
-        "label": "Status",
-        "value": user.get("status") or "active",
-        "type": "status",
-    })
-
-    # Only show optional fields if they actually exist for this user
-    optional_fields = [
-        ("Full Name", "full_name"),
-        ("Email", "email"),
-        ("Phone", "phone"),
-        ("Last Login", "last_login"),
-        ("Created At", "created_at"),
-        ("Created By", "created_by"),
-        ("Password Reset At", "password_reset_at"),
-        ("State ID", "state_id"),
-        ("District ID", "district_id"),
-        ("Block ID", "block_id"),
-        ("CLF ID", "clf_id"),
-        ("PG ID", "pg_id"),
-    ]
-
-    for label, key in optional_fields:
-        value = user.get(key)
-        if _has_value(value):
-            user_summary_fields.append({
-                "label": label,
-                "value": _fmt_value(value),
-                "type": "text",
-            })
+    user = _user_management_rows(db, [user], scope)[0]
 
     from app.activity.routes import user_preview, IST
     recent = user_preview(db, user_id, limit=8)
@@ -1747,7 +1809,6 @@ def super_admin_user_edit(user_id):
     return render_template(
         "user_edit.html",
         user=user,
-        user_summary_fields=user_summary_fields,
         activity_logs=activity_logs,
         password_reset_csrf_token=_state_password_csrf_token(),
         is_state_admin=is_state_admin,

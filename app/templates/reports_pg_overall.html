@@ -852,7 +852,7 @@
 
                 <div class="po-row">
                   <div class="po-field">
-                    <label id="poLblVillage">Village</label>
+                    <label id="poLblVillage">Village/Para</label>
                     <select name="village" {% if "village" in (hub_locked_fields or []) %}disabled{% endif %}>
                       <option value="" id="poOptAll5">All</option>
                       {% for s in villages %}<option value="{{ s }}" {% if filters.Village==s %}selected{% endif %}>{{ s }}</option>{% endfor %}
@@ -960,7 +960,7 @@
                 <th id="poThBlock">Block</th>
                 <th id="poThClf">CLF</th>
                 <th id="poThGp">GP</th>
-                <th id="poThVillage">Village</th>
+                <th id="poThVillage">Village/Para</th>
               </tr>
             </thead>
             <tbody id="poScopeTbody">
@@ -973,15 +973,15 @@
                   data-block="{{ (p.Block or '')|e }}"
                   data-clf="{{ (p.clf_name or p.CLF or '')|e }}"
                   data-gp="{{ (p['Gram Panchayat'] or '')|e }}"
-                  data-village="{{ (p.Village or '')|e }}"
+                  data-village="{{ ((p.villages|join(', ') if p.villages else (p.Village or '')))|e }}"
                 >
                   <td class="po-td-sl po-sl-cell">{{ loop.index }}</td>
-                  <td class="po-pgname">{{ p.name or '' }}</td>
+                  <td class="po-pgname">{{ p.name or '' }}{% if p.pg_code %}<br><small>{{ p.pg_code }}</small>{% endif %}</td>
                   <td>{{ p.District or '' }}</td>
                   <td>{{ p.Block or '' }}</td>
                   <td>{{ p.clf_name or p.CLF or '' }}</td>
                   <td>{{ p['Gram Panchayat'] or '' }}</td>
-                  <td>{{ p.Village or '' }}</td>
+                  <td>{{ (p.villages|join(', ') if p.villages else (p.Village or '')) }}</td>
                 </tr>
                 {% endfor %}
               {% else %}
@@ -1004,7 +1004,7 @@
                 data-block="{{ (p.Block or '')|e }}"
                 data-clf="{{ (p.clf_name or p.CLF or '')|e }}"
                 data-gp="{{ (p['Gram Panchayat'] or '')|e }}"
-                data-village="{{ (p.Village or '')|e }}"
+                data-village="{{ ((p.villages|join(', ') if p.villages else (p.Village or '')))|e }}"
               >
                 <div class="po-scope-head">
                   <div class="po-scope-topline">
@@ -1034,8 +1034,8 @@
                     <span>{{ p['Gram Panchayat'] or '' }}</span>
                   </div>
                   <div class="po-kv">
-                    <b class="poMobVillageLbl">Village</b>
-                    <span>{{ p.Village or '' }}</span>
+                    <b class="poMobVillageLbl">Village/Para</b>
+                    <span>{{ (p.villages|join(', ') if p.villages else (p.Village or '')) }}</span>
                   </div>
                 </div>
               </article>
@@ -1070,7 +1070,7 @@
                     <span>—</span>
                   </div>
                   <div class="po-kv">
-                    <b class="poMobVillageLbl">Village</b>
+                    <b class="poMobVillageLbl">Village/Para</b>
                     <span>—</span>
                   </div>
                 </div>

@@ -1,3 +1,4 @@
+from app.pg_geography import resolve_geography, pg_villages
 from services.audit_engine import AuditLogger
 from app.services.activity_log import record_event
 from flask import render_template, request, redirect, url_for, flash, current_app, session, jsonify
@@ -1049,6 +1050,7 @@ def manage_clfs():
         mapped_pgs = list(db.pgs.find(pg_match, {
             "_id": 1,
             "Village": 1,
+            "villages": 1,
             "village": 1,
             "village_name": 1,
             "Village Name": 1,
@@ -1056,16 +1058,7 @@ def manage_clfs():
 
         villages = set()
         for pg in mapped_pgs:
-            village_name = (
-                pg.get("Village")
-                or pg.get("village")
-                or pg.get("village_name")
-                or pg.get("Village Name")
-                or ""
-            )
-            village_name = str(village_name).strip()
-            if village_name:
-                villages.add(village_name.lower())
+            villages.update(v.casefold() for v in pg_villages(pg))
 
         clf["pg_count_calculated"] = len(mapped_pgs)
         clf["village_covered_count_calculated"] = len(villages)
@@ -1824,13 +1817,13 @@ def manage_pgs():
                 dist_name = (request.form.get("District") or "").strip()
                 blk_name = (request.form.get("Block") or "").strip()
                 gp = (request.form.get("Gram Panchayat") or "").strip()
-                village = (request.form.get("Village") or "").strip()
+                villages = request.form.getlist("villages[]") or request.form.getlist("Village")
 
                 pg_name = (request.form.get("pg_name") or "").strip()
                 username = (request.form.get("username") or "").strip()
                 password = (request.form.get("password") or "").strip()
 
-                if not (st and dist_name and blk_name and gp and village and pg_name and username and password):
+                if not (st and dist_name and blk_name and gp and villages and pg_name and username and password):
                     raise ValueError("All fields are required.")
 
                 # Match SHG and administrative names without case sensitivity.
@@ -1875,6 +1868,8 @@ def manage_pgs():
                 if role == "ADMIN" and str(state_id) != str(state_id_sess):
                     raise ValueError("Unauthorized state selection.")
 
+                gp, villages = resolve_geography(db, {"State": st, "District": dist_name, "Block": blk_name}, gp, villages)
+
                 if db.users.find_one({"username": username}):
                     raise ValueError("Username already exists.")
 
@@ -1892,7 +1887,8 @@ def manage_pgs():
                     "District": dist_name,
                     "Block": blk_name,
                     "Gram Panchayat": gp,
-                    "Village": village,
+                    "Village": villages[0],
+                    "villages": villages,
                     "block_id": block_id_obj,
                     "district_id": district_id,
                     "state_id": state_id,

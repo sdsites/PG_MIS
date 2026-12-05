@@ -807,7 +807,7 @@
             <th style="min-width:220px;">PG</th>
             <th style="min-width:120px;">Sector</th>
             <th style="min-width:170px;">Gram Panchayat</th>
-            <th style="min-width:150px;">Village</th>
+            <th style="min-width:150px;">Village/Para</th>
             <th style="min-width:120px;">Status</th>
             <th style="width:140px; min-width:140px;">Action</th>
           </tr>
@@ -833,7 +833,7 @@
               </td>
 
               <td>
-                <div class="location-main">{{ pg.Village or pg.village or '-' }}</div>
+                <div class="location-main">{{ (pg.villages|join(', ') if pg.villages else (pg.Village or pg.village or '-')) }}</div>
               </td>
 
               <td>
@@ -889,7 +889,7 @@
           <div class="mobile-info">
             <div><strong>Sector:</strong> {{ pg.sector or '-' }}</div>
             <div><strong>Gram Panchayat:</strong> {{ pg['Gram Panchayat'] or '-' }}</div>
-            <div><strong>Village:</strong> {{ pg.Village or pg.village or '-' }}</div>
+            <div><strong>Village/Para:</strong> {{ (pg.villages|join(', ') if pg.villages else (pg.Village or pg.village or '-')) }}</div>
             <div><strong>Status:</strong> {{ pg.status or 'draft' }}</div>
           </div>
 

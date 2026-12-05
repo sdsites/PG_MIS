@@ -3132,7 +3132,7 @@ window.PGMIS.setLanguage = (lang) => {
 
       setVal("inputPgName", data.pg_name);
       setVal("inputActivity", data.activity);
-      setVal("inputVillage", data.village);
+      setVal("inputVillage", data.village_display || data.village);
       setVal("inputBlock", data.block);
       setVal("inputDistrict", data.district);
       setVal("inputState", data.state);

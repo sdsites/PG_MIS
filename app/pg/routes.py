@@ -1,4 +1,6 @@
 ﻿import re
+import math
+from app.pg_geography import (pg_villages, village_display, clean_names, exact_name, gp_options, village_options, resolve_geography, member_scope)
 
 from services.audit_engine import AuditLogger
 from flask import Blueprint, render_template, request, redirect, url_for, flash, session, jsonify, current_app
@@ -1618,6 +1620,8 @@ def pg_home():
             "sector": pg_doc.get("sector"),
             "pg_type": pg_doc.get("pg_type"),
             "Village": pg_doc.get("Village"),
+            "villages": pg_villages(pg_doc),
+            "pg_code": pg_doc.get("pg_code") or "",
             "Block": pg_doc.get("Block"),
             "District": pg_doc.get("District"),
             "State": pg_doc.get("State"),
@@ -2087,11 +2091,53 @@ def pg_registration(pg_id):
                 403
             )
 
+    can_edit_geography = role in ("PG_DATA_ENTRY", "CADRE_CC") and registration_status in ("draft", "rejected")
+    if role in ("PG_DATA_ENTRY", "CADRE_CC") and not _pg_user_can_access_pg(pg):
+        return _error("You cannot access this PG.", 403)
+
+    def eligible_members(gp_name, villages):
+        scope = member_scope(pg, gp_name, villages)
+        used = db.pgs.distinct("members.member_id", {"_id": {"$ne": pg["_id"]}})
+        own = {str(m.get("member_id")) for m in pg.get("members") or []}
+        excluded = [ObjectId(str(x)) for x in used if str(x) not in own and ObjectId.is_valid(str(x))]
+        return list(db.shg_members_master.find({**scope, "_id": {"$nin": excluded}}))
+
+    # Read-only, scoped preview for dynamic GP/village selection.
+    if request.method == "GET" and request.args.get("geo_preview") == "1":
+        if not can_edit_geography:
+            return jsonify({"ok": False, "error": "Geography is locked."}), 403
+        try:
+            gps = gp_options(db, pg)
+            gp_name = request.args.get("gp") or ""
+            if not gp_name:
+                return jsonify({"ok": True, "gps": gps, "villages": [], "members": []})
+            gp_name, choices = village_options(db, pg, gp_name)
+            values = request.args.getlist("villages[]")
+            rows = []
+            if values:
+                gp_name, values = resolve_geography(db, pg, gp_name, values)
+                rows = eligible_members(gp_name, values)
+            return jsonify({"ok": True, "gps": gps, "villages": choices, "members": [
+                {"id": str(m["_id"]), "member_name": m.get("Member Name") or m.get("Member_Name") or "",
+                 "shg_name": m.get("SHG Name") or m.get("SHG_Name") or "",
+                 "shg_code": m.get("SHG Code") or m.get("SHG_Code") or "", "shg_key": _member_shg_key(m)}
+                for m in rows if _member_shg_key(m)]})
+        except ValueError as e:
+            return jsonify({"ok": False, "error": str(e)}), 400
+
     # ==========================================================
     # GET
     # ==========================================================
     if request.method == "GET":
-        village = pg.get("Village")
+        current_villages = pg_villages(pg)
+        geo_gps, geo_villages = [], []
+        if can_edit_geography:
+            try:
+                geo_gps = gp_options(db, pg)
+                _, geo_villages = village_options(db, pg, pg.get("Gram Panchayat"))
+            except ValueError:
+                # Legacy unmatched geography remains visible for deliberate correction.
+                pass
         
         # Read-only CLF display for PG Registration page.
         # CLF is shown only after the PG is assigned/mapped to a CLF.
@@ -2142,23 +2188,10 @@ def pg_registration(pg_id):
                     "role": m.get("role"),
                 })
 
-        used_in_other_pgs = db.pgs.distinct(
-            "members.member_id",
-            {
-                "Village": village,
-                "_id": {"$ne": pg["_id"]},
-                "members.member_id": {"$exists": True},
-            }
-        )
-
-        used_in_other_pgs = [x for x in used_in_other_pgs if x not in current_pg_member_ids]
-
-        shg_members = list(db.shg_members_master.find(
-            {
-                "Village": village,
-                "_id": {"$nin": used_in_other_pgs}
-            }
-        ))
+        try:
+            shg_members = eligible_members(pg.get("Gram Panchayat"), current_villages)
+        except ValueError:
+            shg_members = []
 
         # ------------------------------------------------------
         # NEW: Build unique SHG list from available village members
@@ -2218,6 +2251,8 @@ def pg_registration(pg_id):
                     })
 
                 pg_payload = _serialize_pg_for_json(pg)
+                pg_payload["villages"] = current_villages
+                pg_payload["pg_code"] = pg.get("pg_code") or ""
                 pg_payload["sector"] = _normalize_pg_sector(pg.get("sector"))
                 pg_payload["clf_name"] = clf_name
                 pg_payload["CLF"] = clf_name
@@ -2234,6 +2269,9 @@ def pg_registration(pg_id):
                     "validation": _serialize_pg_for_json(registration_validation),
                     "validation_status": registration_status,
                     "validation_can_edit": registration_status not in REGISTRATION_TEMP_LOCK_STATUSES,
+                    "geography_can_edit": can_edit_geography,
+                    "gp_options": geo_gps,
+                    "village_options": geo_villages,
                 }), 200
             except Exception as e:
                 current_app.logger.exception("Failed to serialize PG registration response")
@@ -2245,6 +2283,10 @@ def pg_registration(pg_id):
         return render_template(
             "pg_registration.html",
             pg=pg,
+            current_villages=current_villages,
+            can_edit_geography=can_edit_geography,
+            geo_gps=geo_gps,
+            geo_villages=geo_villages,
             clf_name=clf_name,
             shg_options=shg_options,
             selected_shg_keys=selected_shg_keys,
@@ -2283,6 +2325,36 @@ def pg_registration(pg_id):
             if k.endswith("[]"):
                 return request.form.getlist(k[:-2])
             return request.form.getlist(k)
+
+    old_gp = pg.get("Gram Panchayat") or ""
+    old_villages = pg_villages(pg)
+    gp_name, villages = old_gp, old_villages
+    geo_supplied = getv("geography_present") is not None or getv("gp") is not None or getv("villages") is not None or getv("villages[]") is not None
+    if geo_supplied:
+        try:
+            gp_name = str(getv("gp", old_gp) or "").strip()
+            villages = clean_names(getlist("villages[]") or getlist("villages"))
+            if not can_edit_geography:
+                if gp_name.casefold() != old_gp.casefold() or {v.casefold() for v in villages} != {v.casefold() for v in old_villages}:
+                    return _error("GP and Village/Para are locked at this validation stage.", 403)
+                gp_name, villages = old_gp, old_villages
+            else:
+                gp_name, villages = resolve_geography(db, pg, gp_name, villages)
+        except ValueError as e:
+            return _error(str(e), 400)
+    geography_changed = (gp_name.casefold() != old_gp.casefold() or
+                         {v.casefold() for v in villages} != {v.casefold() for v in old_villages})
+    try:
+        scope = member_scope(pg, gp_name, villages)
+    except ValueError as e:
+        return _error(str(e), 400)
+
+    pg_code_raw = getv("pg_code")
+    pg_code = str(pg_code_raw or "").strip() if pg_code_raw is not None else str(pg.get("pg_code") or "").strip()
+    if len(pg_code) > 100:
+        return _error("PG Code must not exceed 100 characters.", 400)
+    if pg_code and pg_code != pg.get("pg_code") and db.pgs.find_one({"_id": {"$ne": pg["_id"]}, "pg_code": exact_name(pg_code)}, {"_id": 1}):
+        return _error("PG Code already exists.", 409)
 
     required_fields = {
         "PG Type": getv("pg_type"),
@@ -2365,9 +2437,8 @@ def pg_registration(pg_id):
 
     conflict_pg = db.pgs.find_one(
         {
-            "Village": pg.get("Village"),
             "_id": {"$ne": pg["_id"]},
-            "members.member_id": {"$in": member_object_ids}
+            "members.member_id": {"$in": member_object_ids + member_ids}
         },
         {"name": 1}
     )
@@ -2381,12 +2452,12 @@ def pg_registration(pg_id):
     members_from_db = list(db.shg_members_master.find(
         {
             "_id": {"$in": member_object_ids},
-            "Village": pg.get("Village")
+            **scope
         }
     ))
 
     if len(members_from_db) != len(member_object_ids):
-        return _error("Some members are invalid or do not belong to this village.", 400)
+        return _error("Some members do not belong to the selected GP and Village/Para(s). Please reconcile the selection.", 400)
 
     # ----------------------------------------------------------
     # NEW: Validate selected members belong to selected SHGs.
@@ -2415,6 +2486,17 @@ def pg_registration(pg_id):
             member_shg_key = _member_shg_key(m)
             if member_shg_key and member_shg_key not in selected_shg_keys:
                 selected_shg_keys.append(member_shg_key)
+
+    if geography_changed:
+        eligible_keys = {_member_shg_key(m) for m in eligible_members(gp_name, villages)}
+        if any(key not in eligible_keys for key in selected_shg_keys):
+            return _error("Selected SHGs must belong to the corrected geography.", 400)
+        old_ids = {str(m.get("member_id")) for m in pg.get("members") or [] if m.get("member_id")}
+        removed = old_ids - set(member_ids)
+        if removed and str(getv("confirm_geography_member_changes", "")).lower() not in ("1", "true", "yes", "on"):
+            return _error("Geography correction removes existing members. Review the selection and explicitly confirm; historical records will be retained.", 409)
+        if old_ids != set(member_ids) and _validation_status(pg, "member_registration") in VALIDATION_PENDING_STATUSES:
+            return _error("Membership is awaiting review. Complete that review before changing the member selection.", 409)
 
     if not president_id or not secretary_id or not cashier_id:
         return _error("Please select President, Secretary and Cashier.", 400)
@@ -2477,6 +2559,14 @@ def pg_registration(pg_id):
         "members": members_array,
         "updated_at": datetime.utcnow(),
     }
+
+    if pg_code_raw is not None:
+        data["pg_code"] = pg_code
+    if geography_changed or (geo_supplied and can_edit_geography):
+        data.update({"Gram Panchayat": gp_name, "Village": villages[0], "villages": villages})
+    if geography_changed and {str(m.get("member_id")) for m in pg.get("members") or [] if m.get("member_id")} != set(member_ids):
+        if _validation_status(pg, "member_registration") == "approved":
+            data["member_registration_validation.status"] = "draft"
 
     # ----------------------------------------------------------
     # Approved re-edit behavior
@@ -2849,6 +2939,8 @@ def pg_members(pg_id):
     if request.method == "POST":
         if role not in ("PG_DATA_ENTRY", "CADRE_CC"):
             return _deny("Only PG login can edit and save the Membership Registration Form.", 403)
+        if not _pg_user_can_access_pg(pg):
+            return _deny("You cannot edit this PG's membership register.", 403)
 
         # IMPORTANT:
         # Do not lock approved here.
@@ -2937,26 +3029,16 @@ def pg_members(pg_id):
         return None
 
     def _member_details_saved(doc, sector_name):
-        """
-        Row-wise saved detection.
-        Master data alone should not mark a member row as saved.
-        A row is saved only when required editable fields are present.
-        """
+        """Sector details remain mandatory; registration-created rows alone are not saved."""
         if not doc:
             return False
-
-        required_common = [
-            "contact",
-            "bank_name",
-            "branch",
-            "account_number",
-            "membership_fee_paid",
-        ]
-
-        for key in required_common:
-            value = doc.get(key)
-            if value in (None, "", []):
-                return False
+        if not doc.get("membership_details_saved_at") and not any(
+            doc.get(k) not in (None, "", []) for k in (
+                "agri_crop", "agri_ffs_module", "ardd_activity", "ardd_unit", "fishery_activity",
+                "contact", "bank_name", "branch", "account_number", "membership_fee_paid"
+            )
+        ):
+            return False
 
         sector_name = _normalize_pg_sector(sector_name)
 
@@ -2980,12 +3062,11 @@ def pg_members(pg_id):
     # ============================================================
     if request.method == "POST":
         _is_mobile = _wants_json()
+        _body = (request.get_json(silent=True) or {}) if request.is_json else request.form
 
-        if _is_mobile:
-            _body = request.get_json(silent=True) or {}
-            _get = lambda k, default="": (_body.get(k) or default)
-        else:
-            _get = lambda k, default="": (request.form.get(k) or default)
+        def _get(k, default=""):
+            value = _body.get(k, default)
+            return str(default if value is None else value)
 
         mid = _get("member_id", "").strip()
         if not mid:
@@ -3059,8 +3140,10 @@ def pg_members(pg_id):
         if membership_fee_raw != "":
             try:
                 membership_fee_paid = float(membership_fee_raw)
-            except Exception:
-                membership_fee_paid = None
+                if not math.isfinite(membership_fee_paid):
+                    raise ValueError()
+            except (ValueError, TypeError):
+                return _deny("Membership Fee must be a valid number.", 400)
 
         update_set = {
             "pg_id": pg_obj_id,
@@ -3087,6 +3170,8 @@ def pg_members(pg_id):
 
             "updated_at": datetime.utcnow(),
         }
+
+        update_set["membership_details_saved_at"] = datetime.utcnow()
 
         # Do not overwrite old values with blank values
         if contact != "":
@@ -3152,7 +3237,11 @@ def pg_members(pg_id):
             )
 
         if _is_mobile:
-            return jsonify({"ok": True, "message": "Member details saved successfully."}), 200
+            return jsonify({"ok": True, "message": "Member details saved successfully.",
+                            "saved_fields": {k: update_set.get(k, existing_doc.get(k)) for k in (
+                                "contact", "bank_name", "branch", "account_number", "membership_fee_paid",
+                                "lakh_pati_didi", "agri_crop", "agri_ffs_module", "ardd_activity", "ardd_unit", "fishery_activity"
+                            )}}), 200
 
         flash("Member details saved successfully.", "success")
         return redirect(url_for("pg.pg_members", pg_id=pg_id))
@@ -9045,6 +9134,9 @@ def pg_profile_data(pg_id):
             "activity": pg.get("sector", ""),
             "address": pg.get("address", ""),
             "village": pg.get("Village", ""),
+            "village_display": village_display(pg),
+            "villages": pg_villages(pg),
+            "pg_code": pg.get("pg_code") or "",
             "block": pg.get("Block", ""),
             "district": pg.get("District", ""),
             "state": pg.get("State", ""),
@@ -9788,6 +9880,9 @@ def _pg_registration_review_snapshot(pg):
     )
 
     return {
+        "pg_code": clean_value(pg.get("pg_code")),
+        "gp": clean_value(pg.get("Gram Panchayat")),
+        "villages": pg_villages(pg),
         "pg_type": clean_value(pg.get("pg_type")),
         "sector": clean_value(pg.get("sector")),
         "formation_date": clean_value(pg.get("formation_date")),
@@ -9816,6 +9911,9 @@ def _pg_registration_changed_fields(old_snapshot, new_snapshot):
     new_snapshot = new_snapshot or {}
 
     field_labels = {
+        "pg_code": "PG Code",
+        "gp": "Gram Panchayat",
+        "villages": "Village/Para",
         "pg_type": "PG Type",
         "sector": "Sector",
         "formation_date": "Formation Date",
@@ -9939,6 +10037,21 @@ def submit_pg_registration_validation(pg_id):
             redirect_to=url_for("pg.pg_registration", pg_id=str(pg["_id"])),
             category="danger"
         )
+
+    # A direct API submission must also verify the saved geography and member eligibility.
+    if not _pg_user_can_access_pg(pg):
+        return _validation_json_or_redirect(False, "You cannot submit this PG form.", status=403,
+                                            redirect_to=url_for("pg.pg_home"))
+    try:
+        gp_name, villages = resolve_geography(db, pg, pg.get("Gram Panchayat"), pg_villages(pg))
+        if any(not ObjectId.is_valid(str(m.get("member_id"))) for m in members):
+            raise ValueError("Review and save the selected members first.")
+        refs = [ObjectId(str(m.get("member_id"))) for m in members]
+        if len(set(refs)) != len(refs) or db.shg_members_master.count_documents({**member_scope(pg, gp_name, villages), "_id": {"$in": refs}}) != len(refs):
+            raise ValueError("Review and save the selected members for the corrected GP and Village/Para first.")
+    except (ValueError, TypeError) as e:
+        return _validation_json_or_redirect(False, str(e), status=400,
+                                            redirect_to=url_for("pg.pg_registration", pg_id=str(pg["_id"])), category="danger")
 
     # ----------------------------------------------------------
     # Office bearer validation

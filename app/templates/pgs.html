@@ -332,6 +332,40 @@
     cursor:not-allowed;
   }
 
+  /* Compact, searchable Village/Para multi-select. */
+  .pgb-village-picker{ position:relative; min-width:0; }
+  .pgb-village-picker [hidden]{ display:none !important; }
+  .pgb-village-trigger{
+    display:flex; align-items:center; justify-content:space-between;
+    gap:8px; text-align:left; cursor:pointer;
+  }
+  .pgb-village-trigger span{
+    flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  }
+  .pgb-village-trigger svg{ flex:0 0 14px; width:14px; height:14px; }
+  .pgb-village-trigger[aria-expanded="true"] svg{ transform:rotate(180deg); }
+  .pgb-village-trigger:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+  .pgb-village-panel{
+    position:absolute; z-index:50; top:calc(100% + 5px); left:0;
+    width:100%; min-width:0; padding:9px; border:1px solid var(--line);
+    border-radius:13px; background:#fff; box-shadow:0 12px 30px rgba(15,23,42,.15);
+  }
+  .pgb-sheet:has(.pgb-village-picker.is-open),
+  .pgb-block:has(.pgb-village-picker.is-open){ overflow:visible; }
+  .pgb-village-panel .pgb-input{ min-height:36px; padding:7px 9px; }
+  .pgb-village-actions{ display:flex; flex-wrap:wrap; gap:5px; margin:8px 0; }
+  .pgb-village-actions .pgb-btn{ padding:6px 9px; font-size:11px; }
+  .pgb-village-options{ max-height:180px; overflow-y:auto; overscroll-behavior:contain; }
+  .pgb-village-option{
+    display:flex; align-items:flex-start; gap:8px; padding:8px 5px;
+    border-radius:6px; cursor:pointer; font-size:12px; font-weight:700;
+    overflow-wrap:anywhere; line-height:1.35;
+  }
+  .pgb-village-option:hover,.pgb-village-option:focus-within{ background:rgba(16,185,129,.09); }
+  .pgb-village-option input{ flex:0 0 auto; margin:2px 0 0; accent-color:#198754; }
+  .pgb-village-empty,.pgb-village-count{ display:block; font-size:11px; color:var(--muted); padding:6px 4px; }
+  .pgb-village-count{ border-top:1px solid var(--line2); margin-top:5px; }
+
   /* Toolbar */
   .pgb-toolbar{
     display:flex;
@@ -828,10 +862,24 @@
             </div>
 
             <div class="pgb-span-3 pgb-stack">
-              <label class="pgb-label">Village</label>
-              <select class="pgb-select" name="Village" id="shg_village" required disabled>
-                <option value="" selected disabled>Select Village</option>
-              </select>
+              <label class="pgb-label" for="pgVillageTrigger">Village/Para</label>
+              <div class="pgb-village-picker" id="pgVillagePicker">
+                <select name="villages[]" id="shg_village" multiple hidden disabled aria-hidden="true" tabindex="-1"></select>
+                <button type="button" class="pgb-select pgb-village-trigger" id="pgVillageTrigger"
+                        aria-expanded="false" aria-controls="pgVillagePanel" disabled>
+                  <span id="pgVillageTriggerText">Select Village/Para</span>
+                  <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 6l4 4 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+                <div class="pgb-village-panel" id="pgVillagePanel" hidden role="group" aria-label="Select villages">
+                  <input class="pgb-input" type="search" id="villageSearch" placeholder="Search Village/Para..." aria-label="Search Village/Para" autocomplete="off">
+                  <div class="pgb-village-actions">
+                    <button type="button" id="pgVillageSelectAll" class="pgb-btn">Select all shown</button>
+                    <button type="button" id="pgVillageClear" class="pgb-btn">Clear</button>
+                  </div>
+                  <div class="pgb-village-options" id="pgVillageOptions"></div>
+                  <small id="pgVillageCount" class="pgb-village-count" aria-live="polite">0 selected</small>
+                </div>
+              </div>
             </div>
 
             <div class="pgb-span-3 pgb-stack">
@@ -918,7 +966,7 @@
                     {% set is_mapped = clf_name or pg.clf_id %}
                     <tr class="pgb-row"
                         data-index="{{ loop.index }}"
-                        data-name="{{ pg.display_name or pg.name or pg.pg_name or '' }}"
+                        data-name="{{ pg.display_name or pg.name or pg.pg_name or '' }} {{ pg.pg_code or '' }}"
                         data-sector="{{ pg.sector or '-' }}"
                         data-status="{{ pg.status or 'draft' }}"
                         data-clf="{{ clf_name or 'not assigned' }}"
@@ -926,7 +974,7 @@
                       <td class="pgb-num" data-label="#">{{ loop.index }}</td>
 
                       <td class="pgb-name" data-label="PG">
-  {{ pg.display_name or pg.name or pg.pg_name or '-' }}
+  {{ pg.display_name or pg.name or pg.pg_name or '-' }}{% if pg.pg_code %}<br><small>{{ pg.pg_code }}</small>{% endif %}
   {#
   <div class="pgb-subtle" style="font-size:11px; margin-top:3px;">
     ID: {{ pg._id }}
@@ -1022,7 +1070,7 @@
     const fill = (select, items, placeholder) => {
       if (!select) return;
 
-      select.innerHTML = `<option value="" selected disabled>${placeholder}</option>`;
+      select.innerHTML = select.multiple ? "" : `<option value="" selected disabled>${placeholder}</option>`;
       (items || []).forEach(v=>{
         const opt = document.createElement('option');
         opt.value = v;
@@ -1039,7 +1087,13 @@
       if(from <= 1){ fill(el.district, [], 'Select District'); lock(el.district,true); }
       if(from <= 2){ fill(el.block, [], 'Select Block'); lock(el.block,true); }
       if(from <= 3){ fill(el.gp, [], 'Select Gram Panchayat'); lock(el.gp,true); }
-      if(from <= 4){ fill(el.village, [], 'Select Village'); lock(el.village,true); }
+      if(from <= 4){
+        fill(el.village, [], 'Select Village/Para');
+        lock(el.village,true);
+        $('villageSearch').value = '';
+        closeVillagePicker();
+        renderVillageOptions();
+      }
     };
 
     const fetchJson = async (url) => {
@@ -1144,14 +1198,117 @@
       const gp = el.gp.value;
       if(!state || !district || !block || !gp) return;
       const villages = await fetchJson(`{{ url_for('master_data.shg_villages') }}?state=${encodeURIComponent(state)}&district=${encodeURIComponent(district)}&block=${encodeURIComponent(block)}&gp=${encodeURIComponent(gp)}`);
-      fill(el.village, villages || [], 'Select Village');
+      if(el.gp.value !== gp || el.block.value !== block || el.district.value !== district || el.state.value !== state) return;
+      fill(el.village, villages || [], 'Select Village/Para');
       lock(el.village,false);
+      renderVillageOptions();
     }
 
     if(el.state) el.state.addEventListener('change', onState);
     if(el.district) el.district.addEventListener('change', onDistrict);
     if(el.block) el.block.addEventListener('change', onBlock);
     if(el.gp) el.gp.addEventListener('change', onGp);
+    // The hidden native select remains the source of truth for villages[] POST data.
+    const villagePicker = $('pgVillagePicker');
+    const villageTrigger = $('pgVillageTrigger');
+    const villagePanel = $('pgVillagePanel');
+    const villageSearch = $('villageSearch');
+    const villageOptions = $('pgVillageOptions');
+
+    function closeVillagePicker(restoreFocus = false){
+      villagePanel.hidden = true;
+      villagePicker.classList.remove('is-open');
+      villageTrigger.setAttribute('aria-expanded', 'false');
+      if(restoreFocus && !villageTrigger.disabled) villageTrigger.focus();
+    }
+
+    function openVillagePicker(){
+      if(villageTrigger.disabled) return;
+      villagePanel.hidden = false;
+      villagePicker.classList.add('is-open');
+      villageTrigger.setAttribute('aria-expanded', 'true');
+      villageSearch.value = '';
+      renderVillageOptions();
+      villageSearch.focus();
+    }
+
+    function filteredVillageOptions(){
+      const query = villageSearch.value.trim().toLowerCase();
+      return Array.from(el.village.options).filter(option => option.text.toLowerCase().includes(query));
+    }
+
+    function countVillages(){
+      const chosen = Array.from(el.village.selectedOptions);
+      const text = chosen.length === 1 ? chosen[0].text
+        : chosen.length > 1 ? `${chosen.length} villages selected`
+        : 'Select Village/Para';
+      $('pgVillageTriggerText').textContent = text;
+      villageTrigger.title = chosen.length ? chosen.map(o => o.text).join(', ') : 'Select Village/Para';
+      villageTrigger.disabled = el.village.disabled || !el.village.options.length;
+      $('pgVillageCount').textContent = `${chosen.length} selected`;
+      $('pgVillageClear').disabled = !chosen.length;
+      const shown = filteredVillageOptions();
+      $('pgVillageSelectAll').disabled = !shown.some(option => !option.selected);
+    }
+
+    function renderVillageOptions(){
+      villageOptions.replaceChildren();
+      const shown = filteredVillageOptions();
+      if(!shown.length){
+        const empty = document.createElement('div');
+        empty.className = 'pgb-village-empty';
+        empty.textContent = 'No matching villages.';
+        villageOptions.appendChild(empty);
+      }
+      shown.forEach(option => {
+        const label = document.createElement('label');
+        label.className = 'pgb-village-option';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = option.selected;
+        checkbox.addEventListener('change', () => {
+          option.selected = checkbox.checked;
+          countVillages();
+        });
+        const text = document.createElement('span');
+        text.textContent = option.text;
+        label.append(checkbox, text);
+        villageOptions.appendChild(label);
+      });
+      countVillages();
+    }
+
+    villageTrigger.addEventListener('click', () => {
+      if(villagePanel.hidden) openVillagePicker();
+      else closeVillagePicker();
+    });
+    villageSearch.addEventListener('input', renderVillageOptions);
+    villageSearch.addEventListener('keydown', event => {
+      if(event.key === 'Enter') event.preventDefault();
+    });
+    $('pgVillageSelectAll').addEventListener('click', () => {
+      filteredVillageOptions().forEach(option => { option.selected = true; });
+      renderVillageOptions();
+      villageSearch.focus();
+    });
+    $('pgVillageClear').addEventListener('click', () => {
+      Array.from(el.village.options).forEach(option => { option.selected = false; });
+      renderVillageOptions();
+      villageSearch.focus();
+    });
+    document.addEventListener('click', event => {
+      if(!villagePicker.contains(event.target)) closeVillagePicker();
+    });
+    villagePicker.addEventListener('keydown', event => {
+      if(event.key === 'Escape' && !villagePanel.hidden){
+        event.preventDefault();
+        closeVillagePicker(true);
+      }
+    });
+    villagePicker.addEventListener('focusout', event => {
+      if(event.relatedTarget && !villagePicker.contains(event.relatedTarget)) closeVillagePicker();
+    });
+    renderVillageOptions();
 
     (async function init(){
       if(submitButton) submitButton.disabled = true;
@@ -1171,6 +1328,7 @@
         if(!scopeReady || Object.values(el).some(select => !select || !select.value)){
           event.preventDefault();
           showGeoError('Please complete all geographical fields before creating a PG.');
+          if(scopeReady && !el.village.value && !villageTrigger.disabled) openVillagePicker();
           return;
         }
         // Locked dropdowns must be included in the submitted form.

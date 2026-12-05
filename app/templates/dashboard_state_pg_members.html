@@ -525,8 +525,8 @@ line-height:1.2;
         </div>
 
         <div class="pg-info-card">
-          <div class="pg-info-label">Village</div>
-          <div class="pg-info-value">{{ pg.Village or "-" }}</div>
+          <div class="pg-info-label">Village/Para</div>
+          <div class="pg-info-value">{{ (pg.villages|join(', ') if pg.villages else (pg.Village or "-")) }}</div>
         </div>
 
         <div class="pg-info-card">

@@ -1,3 +1,4 @@
+from app.pg_geography import pg_villages
 from datetime import datetime
 from bson import ObjectId
 from flask import (
@@ -436,18 +437,7 @@ def _get_clf_mapping_summary(clf, pgs):
     villages = set()
 
     for pg in pgs:
-        village_name = (
-            pg.get("Village")
-            or pg.get("village")
-            or pg.get("village_name")
-            or pg.get("Village Name")
-            or ""
-        )
-
-        village_name = str(village_name).strip()
-
-        if village_name:
-            villages.add(village_name.lower())
+        villages.update(v.casefold() for v in pg_villages(pg))
 
     return {
         "pg_count": len(pgs),

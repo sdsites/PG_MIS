@@ -1351,8 +1351,8 @@
           </div>
 
           <div class="info-box">
-            <small>Village</small>
-            <strong>{{ pg.Village or pg.village or '-' }}</strong>
+            <small>Village/Para</small>
+            <strong>{{ (pg.villages|join(', ') if pg.villages else (pg.Village or pg.village or '-')) }}</strong>{% if pg.pg_code %}<div>PG Code: {{ pg.pg_code }}</div>{% endif %}
           </div>
 
           <div class="info-box">

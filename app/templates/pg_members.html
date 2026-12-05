@@ -1164,6 +1164,7 @@
         <div class="pmd-table-wrap">
           <div class="pmd-table-scroll">
             <table class="pmd-table" id="pmdEditTable">
+              <caption style="caption-side:top;text-align:left;padding:8px;">Contact, Bank, Branch, Account Number and Membership Fee are optional. Blank entries preserve any existing saved values.</caption>
 
               <thead>
                 <tr>
@@ -1183,11 +1184,11 @@
                     <th class="pmd-col-sector-a" id="thFisheryType">Fishery Activity</th>
                   {% endif %}
 
-                  <th class="pmd-col-contact" id="thContact">Contact</th>
-                  <th class="pmd-col-bank" id="thBank">Bank</th>
-                  <th class="pmd-col-branch" id="thBranch">Branch</th>
-                  <th class="pmd-col-account" id="thAccount">Account</th>
-                  <th class="pmd-col-fee" id="thFee">Fee</th>
+                  <th class="pmd-col-contact" id="thContact" title="Optional">Contact</th>
+                  <th class="pmd-col-bank" id="thBank" title="Optional">Bank</th>
+                  <th class="pmd-col-branch" id="thBranch" title="Optional">Branch</th>
+                  <th class="pmd-col-account" id="thAccount" title="Optional">Account</th>
+                  <th class="pmd-col-fee" id="thFee" title="Optional">Fee</th>
                   <th class="pmd-col-action" style="text-align:right;" id="thAction">Action</th>
                 </tr>
               </thead>
@@ -1293,7 +1294,7 @@
                   </td>
 
                   <td class="pmd-col-action" style="vertical-align:top; text-align:right;" data-label="Action">
-                    <form method="POST" class="m-0 p-0 pmd-editForm" id="{{ fid }}">
+                    <form method="POST" class="m-0 p-0 pmd-editForm" id="{{ fid }}" data-details-saved="{{ 1 if r.details_saved else 0 }}">
                       <input type="hidden" name="member_id" value="{{ r.member_id }}">
                       <div class="pmd-actions">
                         {% if r.row_locked %}
@@ -1430,7 +1431,7 @@
                   <td class="pmd-col-bank" data-label="Bank"><div class="pmd"><span data-field="bank_name">{{ r.bank_name or '-' }}</span></div></td>
                   <td class="pmd-col-branch" data-label="Branch"><div class="pmd"><span data-field="branch">{{ r.branch or '-' }}</span></div></td>
                   <td class="pmd-col-account" data-label="Account"><div class="pmd"><span data-field="account_number">{{ r.account_number or '-' }}</span></div></td>
-                  <td class="pmd-col-fee" data-label="Fee"><div class="pmd"><span data-field="membership_fee_paid">{{ r.membership_fee_paid or '-' }}</span></div></td>
+                  <td class="pmd-col-fee" data-label="Fee"><div class="pmd"><span data-field="membership_fee_paid">{{ r.membership_fee_paid if r.membership_fee_paid not in (none, '') else '-' }}</span></div></td>
                 {#
 <td class="pmd-col-lakhpati" data-label="Lakhpati Didi?"><div class="pmd"><span data-field="lakh_pati_didi">{{ 'Yes' if r.lakh_pati_didi else 'No' }}</span></div></td>
 #}
@@ -2088,11 +2089,6 @@ function pmdLockRowAfterSave(row){
   }
 
   const REQUIRED_FIELDS = [
-    { key: 'contact', label: 'Contact' },
-    { key: 'bank_name', label: 'Bank' },
-    { key: 'branch', label: 'Branch' },
-    { key: 'account_number', label: 'Account' },
-    { key: 'membership_fee_paid', label: 'Fee' },
     {% if sector == 'Agri' %}
     { key: 'agri_crop', label: 'Crop' },
     { key: 'agri_ffs_module', label: 'FFS Module' }
@@ -2117,7 +2113,7 @@ function pmdLockRowAfterSave(row){
 
     if(fee){
       const n = Number(fee);
-      if(Number.isNaN(n)){
+      if(!Number.isFinite(n)){
         return { ok:false, message:'Fee must be a number.' };
       }
     }
@@ -2183,7 +2179,7 @@ function pmdLockRowAfterSave(row){
       const nowHas = hasAnyValue(nowObj);
       const savedHas = hasAnyValue(savedObj);
 
-      if(!dirty && nowSnap === wasSaved && nowHas && savedHas){
+      if(form.dataset.detailsSaved === "1" && !dirty && nowSnap === wasSaved && nowHas && savedHas){
         e.preventDefault();
         showToast(form, 'info', `<ion-icon name="information-circle-outline"></ion-icon>Already saved`);
         return;
@@ -2204,19 +2200,28 @@ function pmdLockRowAfterSave(row){
         const res = await fetch(window.location.href, {
           method: 'POST',
           body: fd,
-          headers: { 'X-Requested-With': 'fetch' },
+          headers: { 'X-Requested-With': 'fetch', 'Accept':'application/json' },
           credentials: 'same-origin'
         });
 
-        if(!res || !res.ok){
+        const result = await res.json();
+        if(!res.ok || !result.ok){
           if(btn) btn.disabled = false;
-          form.submit();
+          showToast(form, 'info', '<ion-icon name="alert-circle-outline"></ion-icon>Unable to save member details.');
+          const toast = getToastForForm(form);
+          if(toast) toast.append(document.createTextNode(' ' + (result.error || 'Please check the form.')));
           return;
         }
 
         getInputsForForm(form).forEach(inp => {
-          setViewField(memberId, inp.getAttribute('data-field'), inp.value);
+          const key = inp.getAttribute('data-field');
+          if(result.saved_fields && Object.prototype.hasOwnProperty.call(result.saved_fields,key)){
+            const value = result.saved_fields[key];
+            inp.value = value === null || value === undefined ? '' : (typeof value === 'boolean' ? (value ? '1' : '0') : String(value));
+          }
+          setViewField(memberId, key, inp.value);
         });
+        form.dataset.detailsSaved = "1";
 
         markSaved(memberId);
 
@@ -2230,7 +2235,7 @@ function pmdLockRowAfterSave(row){
         if(btn) btn.disabled = false;
       }catch(err){
         if(btn) btn.disabled = false;
-        form.submit();
+        showToast(form, 'info', 'Could not confirm the save. Reload the page before retrying.');
       }
     }, { capture:true });
   });

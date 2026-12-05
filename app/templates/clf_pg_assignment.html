@@ -1435,7 +1435,7 @@
                     <th style="width:82px;">Select</th>
                     <th style="min-width:260px;">PG Name</th>
                     <th style="min-width:170px;">Gram Panchayat</th>
-                    <th style="min-width:160px;">Village</th>
+                    <th style="min-width:160px;">Village/Para</th>
                     <th style="min-width:190px;">Current CLF</th>
                     <th style="min-width:170px;">Current Status</th>
                   </tr>
@@ -1449,7 +1449,7 @@
 
                     <tr
                       class="pg-row"
-                      data-search="{{ (pg.display_name or pg.name or pg.pg_name or '')|lower }} {{ (pg['Gram Panchayat'] or '')|lower }} {{ (pg.Village or '')|lower }} {{ (pg.Block or '')|lower }}"
+                      data-search="{{ (pg.display_name or pg.name or pg.pg_name or '')|lower }} {{ (pg['Gram Panchayat'] or '')|lower }} {{ ((pg.villages|join(', ') if pg.villages else (pg.Village or '')))|lower }} {{ (pg.Block or '')|lower }}"
                     >
                       <td>
                         <span class="check-cell">
@@ -1475,7 +1475,7 @@
                       </td>
 
                       <td>
-                        <div class="location-text">{{ pg.Village or '-' }}</div>
+                        <div class="location-text">{{ (pg.villages|join(', ') if pg.villages else (pg.Village or '-')) }}</div>
                       </td>
 
             <td>
@@ -1521,7 +1521,7 @@
 
                 <div
                   class="mobile-pg-card pg-row"
-                  data-search="{{ (pg.display_name or pg.name or pg.pg_name or '')|lower }} {{ (pg['Gram Panchayat'] or '')|lower }} {{ (pg.Village or '')|lower }} {{ (pg.Block or '')|lower }}"
+                  data-search="{{ (pg.display_name or pg.name or pg.pg_name or '')|lower }} {{ (pg['Gram Panchayat'] or '')|lower }} {{ ((pg.villages|join(', ') if pg.villages else (pg.Village or '')))|lower }} {{ (pg.Block or '')|lower }}"
                 >
                   <div class="mobile-card-head">
                     <div>
@@ -1544,7 +1544,7 @@
 
                   <div class="mobile-meta">
                     <div><strong>Gram Panchayat:</strong> {{ pg['Gram Panchayat'] or '-' }}</div>
-                    <div><strong>Village:</strong> {{ pg.Village or '-' }}</div>
+                    <div><strong>Village/Para:</strong> {{ (pg.villages|join(', ') if pg.villages else (pg.Village or '-')) }}</div>
                     <div>
                       <strong>Mapping:</strong>
                       {% if pg.clf_id %}Mapped{% else %}Not mapped{% endif %}
@@ -1656,7 +1656,7 @@ href="{{ url_for('master_data.clf_pg_assignment', clf_admin_id=selected_admin._i
                     <th style="width:76px;">#</th>
                     <th style="min-width:260px;">PG Name</th>
                     <th style="min-width:170px;">Gram Panchayat</th>
-                    <th style="min-width:160px;">Village</th>
+                    <th style="min-width:160px;">Village/Para</th>
                     <th style="min-width:170px;">Current Status</th>
                     <th style="width:160px; min-width:160px;">Action</th>
                   </tr>
@@ -1678,7 +1678,7 @@ href="{{ url_for('master_data.clf_pg_assignment', clf_admin_id=selected_admin._i
                       </td>
 
                       <td>
-                        <div class="location-text">{{ pg.Village or '-' }}</div>
+                        <div class="location-text">{{ (pg.villages|join(', ') if pg.villages else (pg.Village or '-')) }}</div>
                       </td>
 
                       <td>
@@ -1714,7 +1714,7 @@ href="{{ url_for('master_data.clf_pg_assignment', clf_admin_id=selected_admin._i
 
                   <div class="mobile-meta">
                     <div><strong>Gram Panchayat:</strong> {{ pg['Gram Panchayat'] or '-' }}</div>
-                    <div><strong>Village:</strong> {{ pg.Village or '-' }}</div>
+                    <div><strong>Village/Para:</strong> {{ (pg.villages|join(', ') if pg.villages else (pg.Village or '-')) }}</div>
                   </div>
 
                   <a

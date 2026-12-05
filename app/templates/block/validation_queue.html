@@ -923,7 +923,7 @@
   data-pg-id="{{ pg._id|string }}"
   data-form-type="{{ row.form_type }}"
   data-status="{{ status }}"
-  data-search="{{ pg_name|lower }} {{ row.form_label|lower }} {{ status|lower }} {{ (pg['Gram Panchayat'] or '')|lower }} {{ (pg.Village or pg.village or '')|lower }} {{ (pg.Block or '')|lower }}"
+  data-search="{{ pg_name|lower }} {{ row.form_label|lower }} {{ status|lower }} {{ (pg['Gram Panchayat'] or '')|lower }} {{ ((pg.villages|join(', ') if pg.villages else (pg.Village or pg.village or '')))|lower }} {{ (pg.Block or '')|lower }}"
 >
               <td>{{ loop.index }}</td>
 
@@ -956,7 +956,7 @@
 
               <td>
                 <div class="fw-semibold">{{ pg['Gram Panchayat'] or '-' }}</div>
-                <span class="pg-id-text">{{ pg.Village or pg.village or '-' }}</span>
+                <span class="pg-id-text">{{ (pg.villages|join(', ') if pg.villages else (pg.Village or pg.village or '-')) }}</span>
               </td>
 
                             <td>
@@ -1036,7 +1036,7 @@
   data-pg-id="{{ pg._id|string }}"
   data-form-type="{{ row.form_type }}"
   data-status="{{ status }}"
-  data-search="{{ pg_name|lower }} {{ row.form_label|lower }} {{ status|lower }} {{ (pg['Gram Panchayat'] or '')|lower }} {{ (pg.Village or pg.village or '')|lower }} {{ (pg.Block or '')|lower }}"
+  data-search="{{ pg_name|lower }} {{ row.form_label|lower }} {{ status|lower }} {{ (pg['Gram Panchayat'] or '')|lower }} {{ ((pg.villages|join(', ') if pg.villages else (pg.Village or pg.village or '')))|lower }} {{ (pg.Block or '')|lower }}"
 >
           <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
             <div>
@@ -1062,7 +1062,7 @@
               {% endif %}
             </div>
             <div><strong>GP:</strong> {{ pg['Gram Panchayat'] or '-' }}</div>
-            <div><strong>Village:</strong> {{ pg.Village or pg.village or '-' }}</div>
+            <div><strong>Village/Para:</strong> {{ (pg.villages|join(', ') if pg.villages else (pg.Village or pg.village or '-')) }}</div>
           </div>
 
           <div class="d-grid gap-2">

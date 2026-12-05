@@ -994,16 +994,40 @@
 
         <div class="pgr-field pgr-col-6">
           <label class="pgr-label" id="lblGp">Gram Panchayat</label>
-          <input type="text" class="pgr-input" value="{{ pg['Gram Panchayat'] }}" readonly>
+          {% if can_edit_geography %}
+            <input type="hidden" name="geography_present" value="1">
+            <select id="pgrGeoGp" name="gp" class="pgr-select" required>
+              {% set current_gp = pg.get('Gram Panchayat') or '' %}
+              <option value="" {% if not current_gp %}selected{% endif %}>Select Gram Panchayat / VC</option>
+              {% if current_gp and current_gp not in geo_gps %}<option value="{{ current_gp }}" selected>{{ current_gp }} (current)</option>{% endif %}
+              {% for gp_name in geo_gps %}<option value="{{ gp_name }}" {% if gp_name == current_gp %}selected{% endif %}>{{ gp_name }}</option>{% endfor %}
+            </select>
+          {% else %}
+            <input type="text" class="pgr-input" value="{{ pg['Gram Panchayat'] }}" readonly>
+          {% endif %}
         </div>
 
         <div class="pgr-field pgr-col-6">
-          <label class="pgr-label" id="lblVillage">Village</label>
-          <input type="text" class="pgr-input" value="{{ pg.Village }}" readonly>
+          <label class="pgr-label" id="lblVillage">Village/Para</label>
+          {% if can_edit_geography %}
+            <select class="pgr-select" id="pgrGeoVillages" name="villages[]" multiple required>
+              {% for v in current_villages if v not in geo_villages %}<option value="{{ v }}" selected>{{ v }} (current)</option>{% endfor %}
+              {% for v in geo_villages %}<option value="{{ v }}" {% if v in current_villages %}selected{% endif %}>{{ v }}</option>{% endfor %}
+            </select>
+            <div class="pgr-help">Choose one or more villages under the selected GP. Review SHGs, members and office bearers after changing geography.</div>
+            <div id="pgrGeoStatus" class="pgr-help" role="status" aria-live="polite"></div>
+            <label id="pgrGeoConfirmWrap" style="display:none;margin-top:8px;" class="pgr-help"><input type="checkbox" id="pgrGeoConfirm" name="confirm_geography_member_changes" value="1"> I confirm the revised membership selection. Removed members will be marked inactive; their historical records will be retained.</label>
+          {% else %}
+            <input type="text" class="pgr-input" value="{{ current_villages|join(', ') }}" readonly>
+          {% endif %}
         </div>
 
         <div class="pgr-col-12"><hr class="pgr-hr"></div>
 
+        <div class="pgr-field pgr-col-4">
+          <label class="pgr-label" for="pgrPgCode">PG Code </label>
+          <input type="text" id="pgrPgCode" class="pgr-input" name="pg_code" maxlength="100" value="{{ pg.pg_code or '' }}" placeholder="Enter PG Code">
+        </div>
         <div class="pgr-field pgr-col-4">
           <label class="pgr-label" id="lblPgType">PG Type</label>
           <input type="text" class="pgr-input" name="pg_type" value="{{ pg.pg_type or '' }}">
@@ -1256,7 +1280,7 @@ $(document).ready(function() {
         lblBlock: "Block",
         lblClf: "CLF",
         lblGp: "Gram Panchayat",
-        lblVillage: "Village",
+        lblVillage: "Village/Para",
 
         lblPgType: "PG Type",
         lblSector: "Sector",
@@ -1329,7 +1353,7 @@ $(document).ready(function() {
         lblBlock: "ব্লক",
         lblClf: "সিএলএফ",
         lblGp: "গ্রাম পঞ্চায়েত",
-        lblVillage: "গ্রাম",
+        lblVillage: "গ্রাম/পাড়া",
 
         lblPgType: "পিজি টাইপ",
         lblSector: "সেক্টর",
@@ -1621,7 +1645,7 @@ applyPgrLanguage(getLang());
         placeholder: tkey('selectPlaceholder')
     });
 
-    const allMemberOptions = $('#memberSelect option').map(function(){
+    let allMemberOptions = $('#memberSelect option').map(function(){
         return {
             id: String(this.value),
             text: $(this).text(),
@@ -1728,7 +1752,7 @@ applyPgrLanguage(getLang());
           preview.append(`
               <div class="pgr-member-row">
                   <div class="pgr-member-name">
-                      ${memberName}
+                      ${$('<span>').text(memberName).html()}
                   </div>
                   <div class="pgr-member-actions">
                       <button type="button"
@@ -1876,6 +1900,81 @@ applyPgrLanguage(getLang());
 
     applyValidationLock();
 
+    const geoGp = document.getElementById('pgrGeoGp');
+    const geoVillages = document.getElementById('pgrGeoVillages');
+    const geoStatus = document.getElementById('pgrGeoStatus');
+    const geoConfirm = document.getElementById('pgrGeoConfirm');
+    const geoConfirmWrap = document.getElementById('pgrGeoConfirmWrap');
+    const initialGp = geoGp ? geoGp.value : '';
+    const initialVillages = geoVillages ? Array.from(geoVillages.selectedOptions, o => o.value).sort() : [];
+    const initialMemberIds = new Set(existingMembersForRoles.map(m => String(m.member_id)));
+    let geoReady = true, geoSequence = 0, geoTouched = false;
+    function geographyChanged(){
+      return geoGp && (geoGp.value !== initialGp || JSON.stringify(($('#pgrGeoVillages').val() || []).slice().sort()) !== JSON.stringify(initialVillages));
+    }
+    function needsGeoConfirmation(){
+      const current = new Set(getSelectedMemberIds());
+      return (geoTouched || geographyChanged()) && Array.from(initialMemberIds).some(id => !current.has(id));
+    }
+    function refreshGeoConfirmation(){
+      if(!geoConfirmWrap) return;
+      geoConfirmWrap.style.display = needsGeoConfirmation() ? 'block' : 'none';
+      if(!needsGeoConfirmation()) geoConfirm.checked = false;
+    }
+    if(geoGp && geoVillages){
+      $('#pgrGeoVillages').select2({width:'100%', placeholder:'Select Village/Para'});
+      const registrationUrl = {{ url_for('pg.pg_registration', pg_id=pg._id|string)|tojson }};
+      async function reloadGeography(gpChanged){
+        const seq = ++geoSequence;
+        geoTouched = true;
+        geoReady = false;
+        geoConfirm.checked = false;
+        geoStatus.textContent = 'Loading eligible geography and members…';
+        const previousShgs = getSelectedShgKeys();
+        const previousMembers = getSelectedMemberIds();
+        $('#shgSelect, #memberSelect').prop('disabled', true);
+        if(gpChanged){
+          $('#pgrGeoVillages').empty().trigger('change.select2').prop('disabled', true);
+        }
+        try {
+          const params = new URLSearchParams({geo_preview:'1', gp:geoGp.value});
+          if(!gpChanged) ($('#pgrGeoVillages').val() || []).forEach(v => params.append('villages[]', v));
+          const response = await fetch(registrationUrl + '?' + params, {credentials:'same-origin', headers:{Accept:'application/json'}});
+          const data = await response.json();
+          if(seq !== geoSequence) return;
+          if(!response.ok || !data.ok) throw new Error(data.error || 'Unable to load geography.');
+          if(gpChanged){
+            (data.villages || []).forEach(v => geoVillages.add(new Option(v,v,false,false)));
+            $('#pgrGeoVillages').prop('disabled', false).trigger('change.select2');
+          }
+          allMemberOptions = (data.members || []).map(m => ({id:String(m.id), shgKey:String(m.shg_key), memberName:String(m.member_name), shgName:String(m.shg_name), shgCode:String(m.shg_code), text:[m.member_name,m.shg_name,m.shg_code].join(' | ')}));
+          const keys = new Map();
+          allMemberOptions.forEach(m => {
+            if(!keys.has(m.shgKey)) keys.set(m.shgKey,{name:m.shgName || m.shgCode,code:m.shgCode,count:0});
+            keys.get(m.shgKey).count++;
+          });
+          $('#shgSelect').empty();
+          keys.forEach((x,key) => $('#shgSelect').append(new Option([x.name,x.code,x.count+' members'].filter(Boolean).join(' | '), key, false, previousShgs.includes(key))));
+          $('#shgSelect').trigger('change.select2');
+          rebuildMemberOptionsBySelectedShg();
+          const allowed = new Set(allMemberOptions.map(m=>m.id));
+          $('#memberSelect').val(previousMembers.filter(id => allowed.has(id))).trigger('change');
+          $('#shgSelect, #memberSelect').prop('disabled', false);
+          geoReady = true;
+          geoStatus.textContent = 'Geography updated in the form only. Review members and office bearers before saving.';
+          refreshGeoConfirmation();
+        } catch(error){
+          if(seq !== geoSequence) return;
+          geoStatus.textContent = error.message + ' Change the selection or reload the page to retry.';
+          $('#pgrGeoVillages').prop('disabled', false).trigger('change.select2');
+        }
+      }
+      geoGp.addEventListener('change', () => reloadGeography(true));
+      $('#pgrGeoVillages').on('change', () => reloadGeography(false));
+      $('#memberSelect').on('change', () => {geoConfirm.checked=false; refreshGeoConfirmation();});
+      $('#shgSelect').on('change', () => {geoConfirm.checked=false; refreshGeoConfirmation();});
+    }
+
     function preSubmitValidate(){
       const selectedShgs = getSelectedShgKeys();
       const selectedIds = ($('#memberSelect').val() || []).map(String);
@@ -1886,6 +1985,11 @@ applyPgrLanguage(getLang());
       const cashier = String($('#cashierSelect').val() || '');
 
       const issues = [];
+      if(geoGp){
+        if(!geoReady) issues.push('Wait for geography and member options to load successfully.');
+        if(!geoGp.value || !($('#pgrGeoVillages').val() || []).length) issues.push('Select a GP and at least one Village/Para.');
+        if(needsGeoConfirmation() && !geoConfirm.checked) issues.push('Confirm changes to the existing membership selection.');
+      }
 
       if(selectedShgs.length === 0) issues.push(tkey('issueSelectShg'));
       if(total === 0) issues.push(tkey('issueSelectAtLeastOne'));

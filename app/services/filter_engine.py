@@ -315,6 +315,7 @@ class FilterEngine:
             village_or = [
                 {"village": filters["village"]},
                 {"Village": filters["village"]},
+                {"villages": filters["village"]},
             ]
 
             if "$or" in m:
@@ -341,6 +342,8 @@ class FilterEngine:
                 {"Block": {"$regex": q, "$options": "i"}},
                 {"Gram Panchayat": {"$regex": q, "$options": "i"}},
                 {"Village": {"$regex": q, "$options": "i"}},
+                {"villages": {"$regex": q, "$options": "i"}},
+                {"pg_code": {"$regex": q, "$options": "i"}},
             ]
 
             if "$or" in m:

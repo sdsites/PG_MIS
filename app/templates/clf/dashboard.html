@@ -882,7 +882,7 @@
           <tr>
             <th style="width:60px;">#</th>
             <th style="min-width:220px;">PG</th>
-            <th style="min-width:150px;">Village</th>
+            <th style="min-width:150px;">Village/Para</th>
             <th style="min-width:150px;">PG Registration</th>
             <th style="min-width:140px;">Membership</th>
             <th style="width:150px; min-width:150px;">Action</th>
@@ -904,7 +904,7 @@
                 </td>
 
               <td>
-                <div class="location-main">{{ pg.Village or pg.village or '-' }}</div>
+                <div class="location-main">{{ (pg.villages|join(', ') if pg.villages else (pg.Village or pg.village or '-')) }}</div>
               </td>
 
               <td>
@@ -974,7 +974,7 @@
           </div>
 
           <div class="mobile-info">
-            <div><strong>Village:</strong> {{ pg.Village or pg.village or '-' }}</div>
+            <div><strong>Village/Para:</strong> {{ (pg.villages|join(', ') if pg.villages else (pg.Village or pg.village or '-')) }}</div>
             <div><strong>PG Registration:</strong> {{ reg_status|capitalize }}</div>
             <div><strong>Membership:</strong> {{ mem_status|capitalize }}</div>
           </div>
