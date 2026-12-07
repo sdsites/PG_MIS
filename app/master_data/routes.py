@@ -6,6 +6,9 @@ from bson import ObjectId
 from datetime import datetime
 import re
 import os
+import secrets
+import hmac
+from flask import abort
 
 from . import master_data_bp
 from ..rbac import login_required, roles_required
@@ -800,9 +803,116 @@ def manage_blocks():
 # CLF Master
 # ============================================================
 
+def _clf_edit_csrf():
+    if not session.get("_clf_edit_csrf"):
+        session["_clf_edit_csrf"] = secrets.token_urlsafe(32)
+    return session["_clf_edit_csrf"]
+
+
+def _verify_clf_edit_csrf():
+    expected = session.get("_clf_edit_csrf", "")
+    supplied = request.form.get("csrf_token", "")
+    if not expected or not hmac.compare_digest(expected, supplied):
+        abort(403)
+
+
+def _record_clf_edit(db, **event):
+    try:
+        record_event(db, **event)
+    except Exception:
+        current_app.logger.exception("CLF management activity audit failed")
+
+
+def _clf_profile_fields(form):
+    # -----------------------------
+    # CLF master/profile fields
+    # -----------------------------
+    name = (form.get("name") or "").strip()
+    vc_name_location = (form.get("vc_name_location") or "").strip()
+
+    president_name = (form.get("president_name") or "").strip()
+    president_contact = (form.get("president_contact") or "").strip()
+
+    secretary_name = (form.get("secretary_name") or "").strip()
+    secretary_contact = (form.get("secretary_contact") or "").strip()
+
+    is_registered = (form.get("is_registered") or "").strip()
+    registration_date_raw = (form.get("registration_date") or "").strip()
+
+    clf_type = (form.get("clf_type") or "").strip()
+    ec_members_count_raw = (form.get("ec_members_count") or "").strip()
+
+    if not name:
+        raise ValueError("CLF name is required.")
+
+    if not vc_name_location:
+        raise ValueError("VC name/location of the CLF is required.")
+
+    if not president_name:
+        raise ValueError("Name of CLF President is required.")
+
+    if not president_contact:
+        raise ValueError("Contact no. of President is required.")
+
+    if not secretary_name:
+        raise ValueError("Name of CLF Secretary is required.")
+
+    if not secretary_contact:
+        raise ValueError("Contact no. of Secretary is required.")
+
+    if is_registered not in ("yes", "no"):
+        raise ValueError("Please select whether the CLF is registered.")
+
+    registration_date = None
+    if is_registered == "yes":
+        if not registration_date_raw:
+            raise ValueError("Date of registration is required for registered CLF.")
+        try:
+            registration_date = datetime.strptime(registration_date_raw, "%Y-%m-%d")
+        except Exception:
+            raise ValueError("Invalid registration date format.")
+
+    if clf_type not in ("Model CLF", "Non-Model CLF"):
+        raise ValueError("Please select valid CLF type.")
+
+    try:
+        ec_members_count = int(ec_members_count_raw or 0)
+    except Exception:
+        raise ValueError("No. of EC members must be a valid number.")
+
+    if ec_members_count < 0:
+        raise ValueError("No. of EC members cannot be negative.")
+
+    return {
+        "name": name, "clf_name": name, "vc_name_location": vc_name_location,
+        "president_name": president_name, "president_contact": president_contact,
+        "secretary_name": secretary_name, "secretary_contact": secretary_contact,
+        "is_registered": is_registered, "registration_date": registration_date,
+        "registration_date_raw": registration_date_raw if is_registered == "yes" else "",
+        "clf_type": clf_type, "ec_members_count": ec_members_count,
+    }
+
+
+def _update_clf_profile(db, query, profile):
+    duplicate = db.clfs.find_one({
+        "name": {"$regex": f"^{re.escape(profile['name'])}$", "$options": "i"},
+        "block_id": query["block_id"], "status": {"$ne": "deleted"},
+        "_id": {"$ne": query["_id"]},
+    })
+    if duplicate:
+        raise ValueError("This CLF already exists under your block.")
+    changes = dict(profile, updated_at=datetime.utcnow(), updated_by=_current_user_oid())
+    result = db.clfs.update_one(query, {"$set": changes})
+    if not result.matched_count:
+        raise ValueError("CLF is no longer available in your block.")
+    _record_clf_edit(db, action="clf_updated", title="Updated CLF profile",
+                     category="operations", entity="clfs", entity_id=query["_id"])
+
+
 @master_data_bp.route("/clfs", methods=["GET", "POST"])
+@master_data_bp.route("/clfs/<clf_id>/edit", methods=["GET", "POST"])
 @roles_required("BLOCK_ADMIN")
-def manage_clfs():
+def manage_clfs(clf_id=None):
     """
     Block-level CLF master creation.
 
@@ -825,25 +935,31 @@ def manage_clfs():
     district_id = scope["district_id"]
     state_id = scope["state_id"]
 
+    editing = None
+    edit_query = None
+    if clf_id is not None:
+        oid = _to_object_id(clf_id)
+        if not oid:
+            abort(404)
+        edit_query = {"_id": oid, "block_id": block_id, "status": {"$ne": "deleted"}}
+        editing = db.clfs.find_one(edit_query)
+        if not editing:
+            abort(404)
+        if request.method == "GET":
+            # Resolve the linked account from stored mappings, never from a submitted ID.
+            linked_oid = _to_object_id(editing.get("clf_admin_user_id"))
+            if linked_oid:
+                linked = db.users.find_one({"_id": linked_oid, "role": "CLF_ADMIN",
+                    "block_id": block_id, "status": {"$ne": "deleted"}})
+                if linked and _to_object_id(linked.get("clf_id")) == oid:
+                    return redirect(url_for("master_data.edit_clf_admin", user_id=linked_oid, source="master"))
+
     if request.method == "POST":
+        if editing is not None:
+            _verify_clf_edit_csrf()
         try:
-            # -----------------------------
-            # CLF master/profile fields
-            # -----------------------------
-            name = (request.form.get("name") or "").strip()
-            vc_name_location = (request.form.get("vc_name_location") or "").strip()
-
-            president_name = (request.form.get("president_name") or "").strip()
-            president_contact = (request.form.get("president_contact") or "").strip()
-
-            secretary_name = (request.form.get("secretary_name") or "").strip()
-            secretary_contact = (request.form.get("secretary_contact") or "").strip()
-
-            is_registered = (request.form.get("is_registered") or "").strip()
-            registration_date_raw = (request.form.get("registration_date") or "").strip()
-
-            clf_type = (request.form.get("clf_type") or "").strip()
-            ec_members_count_raw = (request.form.get("ec_members_count") or "").strip()
+            profile = _clf_profile_fields(request.form)
+            name = profile["name"]
 
             # -----------------------------
             # CLF login fields
@@ -860,61 +976,26 @@ def manage_clfs():
             # -----------------------------
             # Validation
             # -----------------------------
-            if not name:
-                raise ValueError("CLF name is required.")
-
-            if not vc_name_location:
-                raise ValueError("VC name/location of the CLF is required.")
-
-            if not president_name:
-                raise ValueError("Name of CLF President is required.")
-
-            if not president_contact:
-                raise ValueError("Contact no. of President is required.")
-
-            if not secretary_name:
-                raise ValueError("Name of CLF Secretary is required.")
-
-            if not secretary_contact:
-                raise ValueError("Contact no. of Secretary is required.")
-
-            if is_registered not in ("yes", "no"):
-                raise ValueError("Please select whether the CLF is registered.")
-
-            registration_date = None
-            if is_registered == "yes":
-                if not registration_date_raw:
-                    raise ValueError("Date of registration is required for registered CLF.")
-                try:
-                    registration_date = datetime.strptime(registration_date_raw, "%Y-%m-%d")
-                except Exception:
-                    raise ValueError("Invalid registration date format.")
-
-            if clf_type not in ("Model CLF", "Non-Model CLF"):
-                raise ValueError("Please select valid CLF type.")
-
-            try:
-                ec_members_count = int(ec_members_count_raw or 0)
-            except Exception:
-                raise ValueError("No. of EC members must be a valid number.")
-
-            if ec_members_count < 0:
-                raise ValueError("No. of EC members cannot be negative.")
-
-            if not full_name:
+            if editing is None and not full_name:
                 raise ValueError("CLF Admin name is required.")
 
-            if not username:
+            if editing is None and not username:
                 raise ValueError("Username is required.")
 
-            if not password:
+            if editing is None and not password:
                 raise ValueError("Password is required.")
 
-            existing_clf = db.clfs.find_one({
+            if editing is not None:
+                _update_clf_profile(db, edit_query, profile)
+                flash("CLF details updated successfully.", "success")
+                return redirect(url_for("master_data.manage_clfs"))
+
+            duplicate_query = {
                 "name": {"$regex": f"^{re.escape(name)}$", "$options": "i"},
                 "block_id": block_id,
                 "status": {"$ne": "deleted"},
-            })
+            }
+            existing_clf = db.clfs.find_one(duplicate_query)
 
             if existing_clf:
                 raise ValueError("This CLF already exists under your block.")
@@ -924,7 +1005,7 @@ def manage_clfs():
                 "status": {"$ne": "deleted"},
             })
 
-            if existing_user:
+            if editing is None and existing_user:
                 raise ValueError("This username already exists. Please choose another username.")
 
             now = datetime.utcnow()
@@ -934,27 +1015,10 @@ def manage_clfs():
             # Create CLF master
             # -----------------------------
             clf_doc = {
-                "name": name,
-                "clf_name": name,
-
+                **profile,
                 "state_id": state_id,
                 "district_id": district_id,
                 "block_id": block_id,
-
-                "vc_name_location": vc_name_location,
-
-                "president_name": president_name,
-                "president_contact": president_contact,
-
-                "secretary_name": secretary_name,
-                "secretary_contact": secretary_contact,
-
-                "is_registered": is_registered,
-                "registration_date": registration_date,
-                "registration_date_raw": registration_date_raw if is_registered == "yes" else "",
-
-                "clf_type": clf_type,
-                "ec_members_count": ec_members_count,
 
                 # These two will be shown/calculated after PG mapping.
                 # Do not take manual input for them.
@@ -1066,6 +1130,9 @@ def manage_clfs():
     return render_template(
         "clfs.html",
         clfs=clfs,
+        editing=editing,
+        edit_csrf=_clf_edit_csrf(),
+        form_open=request.method == "POST" or editing is not None or request.args.get("new") == "1",
         block=scope.get("block"),
         district=scope.get("district"),
         state=scope.get("state"),
@@ -1164,7 +1231,8 @@ def manage_clf_admins():
     clf_admins = list(db.users.find({
         "role": "CLF_ADMIN",
         "block_id": block_id,
-    }).sort("created_at", -1))
+        "status": {"$ne": "deleted"},
+    }, {"password_hash": 0, "password": 0}).sort("created_at", -1))
 
     clf_map = {str(clf["_id"]): clf for clf in clfs}
 
@@ -1178,10 +1246,85 @@ def manage_clf_admins():
         "clf_admins.html",
         clfs=clfs,
         clf_admins=clf_admins,
+        form_open=request.method == "POST",
+        edit_csrf=_clf_edit_csrf(),
         block=scope.get("block"),
         district=scope.get("district"),
         state=scope.get("state"),
     )
+
+
+@master_data_bp.route("/clf-admins/<user_id>/edit", methods=["GET", "POST"])
+@roles_required("BLOCK_ADMIN")
+def edit_clf_admin(user_id):
+    db = current_app.mongo_db
+    scope = _get_block_scope(db)
+    oid = _to_object_id(user_id)
+    if not scope or not oid:
+        abort(404)
+    query = {"_id": oid, "role": "CLF_ADMIN", "block_id": scope["block_id"],
+             "status": {"$ne": "deleted"}}
+    user = db.users.find_one(query)
+    if not user:
+        abort(404)
+    clf_oid = _to_object_id(user.get("clf_id"))
+    clf_query = {"_id": clf_oid, "block_id": scope["block_id"], "status": {"$ne": "deleted"}}
+    clf = db.clfs.find_one(clf_query) if clf_oid else None
+    from_master = request.args.get("source") == "master"
+    edit_url = url_for("master_data.edit_clf_admin", user_id=user_id, **({"source": "master"} if from_master else {}))
+    if request.method == "POST":
+        _verify_clf_edit_csrf()
+        action = request.form.get("action")
+        if action not in ("profile", "reset_password", "federation"):
+            abort(400)
+        try:
+            if action == "federation":
+                if not clf:
+                    raise ValueError("Mapped CLF is not available in your block.")
+                _update_clf_profile(db, clf_query, _clf_profile_fields(request.form))
+                flash("CLF profile updated successfully.", "success")
+                return redirect(edit_url + "#federation-profile")
+            now = datetime.utcnow()
+            actor = _current_user_oid()
+            changes = {"updated_at": now, "updated_by": actor}
+            if action == "profile":
+                name = (request.form.get("full_name") or "").strip()
+                username = (request.form.get("username") or "").strip()
+                if not name or not username:
+                    raise ValueError("Name and username are required.")
+                if db.users.find_one({"username": username, "_id": {"$ne": oid}}):
+                    raise ValueError("Username already exists.")
+                changes.update(full_name=name, name=name, username=username,
+                               phone=(request.form.get("phone") or "").strip(),
+                               email=(request.form.get("email") or "").strip())
+                event = dict(action="user_updated", title="Updated CLF Admin details", category="users")
+            elif action == "reset_password":
+                password = request.form.get("new_password", "")
+                if len(password) < 6 or password != request.form.get("confirm_password", ""):
+                    raise ValueError("Enter matching passwords of at least 6 characters.")
+                from ..utils import verify_password
+                if user.get("password_hash") and verify_password(password, user["password_hash"]):
+                    raise ValueError("New password cannot be the same as the current password.")
+                changes.update(password_hash=hash_password(password), password_reset_at=now, password_reset_by=actor)
+                event = dict(action="password_reset", title="Reset CLF Admin password", category="security", severity="critical")
+            else:
+                abort(400)
+            result = db.users.update_one(query, {"$set": changes})
+            if not result.matched_count:
+                raise ValueError("Account is no longer available in your block.")
+            _record_clf_edit(db, entity="users", entity_id=oid, **event)
+            flash("CLF Admin details updated." if action == "profile" else "Password reset successfully.", "success")
+        except ValueError as exc:
+            flash(str(exc), "danger")
+        except Exception:
+            current_app.logger.exception("CLF Admin update failed")
+            flash("Unable to update the account. Please try again.", "danger")
+        return redirect(edit_url + ("#federation-profile" if action == "federation" else "#password-reset" if action == "reset_password" else "#account-details"))
+    # Only the fields required for this page are provided to the template.
+    safe_user = {key: user.get(key) for key in ("_id", "full_name", "name", "username", "phone", "email",
+                 "status", "assigned_pg_ids", "last_login", "password_reset_at")}
+    return render_template("clf_admin_edit.html", admin=safe_user, clf=clf, block=scope["block"],
+                           district=scope["district"], state=scope["state"], edit_csrf=_clf_edit_csrf(), from_master=from_master, edit_url=edit_url)
 
 
 @master_data_bp.route("/clf-admins/<user_id>/toggle", methods=["POST"])
@@ -1192,6 +1335,7 @@ def toggle_clf_admin_status(user_id):
     """
     db = current_app.mongo_db
     block_id = _ensure_block_admin_scope()
+    _verify_clf_edit_csrf()
     user_oid = _to_object_id(user_id)
 
     if not user_oid:
@@ -1202,6 +1346,7 @@ def toggle_clf_admin_status(user_id):
         "_id": user_oid,
         "role": "CLF_ADMIN",
         "block_id": block_id,
+        "status": {"$ne": "deleted"},
     })
 
     if not user:
@@ -1211,8 +1356,8 @@ def toggle_clf_admin_status(user_id):
     current_status = (user.get("status") or "active").lower()
     new_status = "disabled" if current_status == "active" else "active"
 
-    db.users.update_one(
-        {"_id": user_oid},
+    result = db.users.update_one(
+        {"_id": user_oid, "role": "CLF_ADMIN", "block_id": block_id, "status": {"$ne": "deleted"}},
         {"$set": {
             "status": new_status,
             "updated_at": datetime.utcnow(),
@@ -1220,6 +1365,11 @@ def toggle_clf_admin_status(user_id):
         }}
     )
 
+    if not result.matched_count:
+        abort(404)
+    _record_clf_edit(db, action="user_status_changed", title="Changed CLF Admin account status",
+                     category="security", severity="critical", entity="users", entity_id=user_oid,
+                     changes=[{"field": "status", "before": current_status, "after": new_status}])
     flash(f"CLF Admin status changed to {new_status}.", "success")
     return redirect(url_for("master_data.manage_clf_admins"))
 
