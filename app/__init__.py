@@ -56,6 +56,10 @@ def create_app():
     app.register_blueprint(reports_bp, url_prefix="/reports")
     app.register_blueprint(activity_bp, url_prefix="/activity")
 
+    # PG deletion guard and scoped deletion/financial archive routes.
+    from .services.pg_deletion import init_app as init_pg_deletion
+    init_pg_deletion(app)
+
     # Read-only audit dashboard and privacy-safe write request tracking.
     from .services.activity_log import initialize_capture
     initialize_capture(app)
@@ -287,6 +291,11 @@ def init_indexes(db):
     db.counters.create_index("seq")
     db.change_requests.create_index([("status", ASCENDING), ("created_at", ASCENDING)])
     db.change_requests.create_index([("collection", ASCENDING), ("doc_id", ASCENDING)])
+
+    # Additive indexes for scoped deletion audit and revoked login lookups.
+    db.pg_deletion_history.create_index([("pg_id", ASCENDING), ("status", ASCENDING)])
+    db.pg_deletion_history.create_index([("revoked_user_ids", ASCENDING), ("status", ASCENDING)])
+    db.pg_deletion_history.create_index([("state_id", ASCENDING), ("status", ASCENDING), ("deleted_at", -1)])
 
     db.notifications.create_index([("to_user_id", ASCENDING), ("is_read", ASCENDING), ("ts", ASCENDING)])
     db.notifications.create_index([("to_role", ASCENDING), ("is_read", ASCENDING), ("ts", ASCENDING)])

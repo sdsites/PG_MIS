@@ -2124,10 +2124,25 @@ def manage_pgs():
             if assigned_user else ""
         )
 
+    deletion_tab = "active"
+    deletion_history = []
+    deletion_available = False
+    if role in ("ADMIN", "SUPER_ADMIN"):
+        from app.services.pg_deletion import active_actor, archive_rows, enabled
+        active_actor(db)
+        deletion_available = enabled()
+        deletion_tab = request.args.get("tab", "active")
+        if deletion_tab not in ("active", "archive", "history"):
+            deletion_tab = "active"
+        deletion_history = archive_rows(db)
+
     return render_template(
         "pgs.html",
         pgs=pgs,
-        scope_badge=scope_badge
+        scope_badge=scope_badge,
+        deletion_tab=deletion_tab,
+        deletion_history=deletion_history,
+        deletion_available=deletion_available
     )
 
 

@@ -1,0 +1,18 @@
+<div class="pgb-section">
+  <div class="pgb-block">
+    <div class="pgb-block-head"><div><h3 class="pgb-block-title">{{ 'Financial archives' if deletion_tab=='archive' else 'Deletion history' }}</h3><p class="pgb-block-sub">{{ 'Read-only records with their original PG and member IDs. Archived data is excluded from active operational totals.' if deletion_tab=='archive' else 'Completed deletions within your authorised jurisdiction. Audit and recovery records are retained.' }}</p></div></div>
+    <div class="pgb-block-body">
+      <div class="pgb-table-wrap"><table class="pgb-table"><thead><tr><th>Producer Group</th><th>Deletion Type</th><th>Records</th><th>Deleted By / Date (UTC)</th><th>Reason</th><th>Archive</th></tr></thead><tbody>
+      {% set rows = deletion_history|selectattr('mode','equalto','preserve')|list if deletion_tab=='archive' else deletion_history %}
+      {% for item in rows %}<tr>
+        <td data-label="PG"><strong>{{ item.pg_name }}</strong><br><small>{{ item.pg_code or '' }}</small></td>
+        <td data-label="Deletion Type">{{ 'Finance preserved' if item.mode=='preserve' else 'Complete deletion' }}</td>
+        <td data-label="Records">{{ item.counts.get('pg_members',0) }} members<br>{{ item.finance_count }} finance/business records</td>
+        <td data-label="Deleted By">{{ item.actor_name }}<br><small>{{ item.deleted_at.strftime('%d %b %Y, %H:%M') }}</small></td>
+        <td data-label="Reason" style="white-space:normal;overflow-wrap:anywhere">{{ item.reason }}{% if item.reconciliation_reference %}<br><small>Reconciliation: {{ item.reconciliation_reference }}</small>{% endif %}</td>
+        <td data-label="Archive">{% if item.mode=='preserve' %}<a class="pgb-open" href="{{ url_for('pg_deletion.download_archive',operation=item._id|string) }}">Download archive</a>{% else %}—{% endif %}</td>
+      </tr>{% else %}<tr><td colspan="6" class="pgb-empty">No records yet.</td></tr>{% endfor %}
+      </tbody></table></div>
+    </div>
+  </div>
+</div>

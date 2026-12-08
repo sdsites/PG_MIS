@@ -1,0 +1,116 @@
+{% extends 'base.html' %}
+{% block content %}
+<style>
+.pgd{--ink:#19342a;--muted:#5c7066;--line:#d9e3dd;--green:#205b45;--danger:#b42318;max-width:1040px;margin:24px auto 36px;padding:0 20px;color:var(--ink);font-weight:400;font-family:inherit;font-size:14px;line-height:1.5;text-align:left}
+.pgd *{box-sizing:border-box}.pgd h1,.pgd h2,.pgd p{margin:0}.pgd h1{font-size:25px;line-height:1.25;letter-spacing:-.45px;font-weight:750}.pgd h2{font-size:16px;line-height:1.35;font-weight:700;letter-spacing:-.15px}.pgd .muted{color:var(--muted);font-size:13px}.pgd .back{display:inline-flex;align-items:center;gap:7px;font-weight:600;color:var(--green);text-decoration:none;margin-bottom:14px;font-size:13px}.pgd svg{width:17px;height:17px;flex:none;vertical-align:middle;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.pgd .panel{background:#fff;border:1px solid var(--line);border-radius:10px;margin:12px 0;overflow:hidden}.pgd .body{padding:18px 20px}.pgd .heading{display:flex;gap:12px;align-items:center;margin-bottom:16px}.pgd .heading p{margin-top:3px}.pgd .heading .mark{display:grid;place-items:center;width:42px;height:42px;flex:none;background:#fceeea;color:var(--danger);border-radius:9px}.pgd .mark svg{width:22px;height:22px}.pgd .identity{display:grid;grid-template-columns:1.15fr .7fr 1fr 1.3fr;gap:14px;border-top:1px solid var(--line);padding-top:14px}.pgd .identity div{min-width:0}.pgd .identity span,.pgd .stat span{display:block;font-size:12px;color:var(--muted);font-weight:500}.pgd .identity strong{display:block;margin-top:3px;overflow-wrap:anywhere;font-size:14px;font-weight:650}.pgd .section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}.pgd .stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}.pgd .stat{background:#f6f9f7;border:1px solid #e2e9e5;border-radius:7px;padding:10px 12px;min-width:0}.pgd .stat strong{display:block;font-size:24px;line-height:1.2;margin-bottom:4px;font-weight:720;font-variant-numeric:tabular-nums}.pgd details{margin-top:10px;font-size:13px}.pgd summary{cursor:pointer;color:var(--green);font-weight:600;padding:4px 0}.pgd table{width:100%;border-collapse:collapse;font-size:13px;margin:8px 0}.pgd th,.pgd td{text-align:left;padding:7px 9px;border-bottom:1px solid #e7eeea;overflow-wrap:anywhere}.pgd td:last-child,.pgd th:last-child{text-align:right}.pgd .protected{display:flex;gap:8px;align-items:flex-start;background:#f0f7f3;color:#365b49;border-radius:6px;padding:9px 11px;margin-top:10px;font-size:12px}.pgd .protected svg{margin-top:1px}.pgd .notice{padding:11px 13px;border:1px solid #ebd8b8;border-radius:7px;background:#fffbf2;color:#754915;margin:12px 0;font-size:13px}.pgd .error{background:#fff3f1;border-color:#edc6c2;color:#9b231b}.pgd ul{padding-left:20px;margin:6px 0 0}.pgd .options{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0 16px}.pgd .option{display:flex;align-items:flex-start;gap:10px;border:1px solid var(--line);border-radius:8px;padding:12px 13px;cursor:pointer;background:#fff;min-width:0}.pgd .option:has(input:checked){background:#f3f8f5;border-color:#75a48e;box-shadow:inset 0 0 0 1px #75a48e}.pgd .option.danger-option:has(input:checked){background:#fff5f3;border-color:#d18b83;box-shadow:inset 0 0 0 1px #d18b83}.pgd input[type=radio],.pgd input[type=checkbox]{width:16px!important;height:16px!important;min-width:16px;padding:0;margin:3px 0 0!important;accent-color:var(--green);flex:none;cursor:pointer}.pgd .option strong{display:block;font-size:14px;font-weight:700;line-height:1.4;margin:0 0 4px}.pgd .option small{display:block;color:var(--muted);font-size:12px;line-height:1.5;font-weight:400}.pgd .fields{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}.pgd .field{min-width:0}.pgd .field label{display:block;font-size:13px;font-weight:650;margin-bottom:5px}.pgd .required{color:var(--danger)}.pgd textarea,.pgd input[type=text]{display:block;width:100%;min-width:0;background:#fff;color:var(--ink);border:1px solid #c6d4cc;border-radius:6px;padding:9px 10px;font:inherit;font-size:13px;outline:none;box-shadow:none}.pgd textarea{resize:vertical;min-height:88px}.pgd input[type=text]{min-height:39px}.pgd textarea:focus,.pgd input[type=text]:focus{border-color:#397d60;box-shadow:0 0 0 3px #dcece3}.pgd .phrase{display:block;padding:7px 9px;border:1px solid #e3e9e5;border-radius:5px;background:#f6f8f7;color:#314b3e;font-size:12px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere;white-space:normal;margin:0 0 6px;user-select:all}.pgd .check{display:flex;gap:9px;align-items:flex-start;font-size:13px;font-weight:400;margin:14px 0 0;cursor:pointer}.pgd .footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;background:#fafcfb;border-top:1px solid var(--line);padding:12px 20px}.pgd .actions{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap}.pgd .btnsafe,.pgd .btndanger{display:inline-flex;justify-content:center;align-items:center;gap:7px;border:1px solid #cddad2;padding:9px 14px;min-height:38px;border-radius:6px;background:white;color:var(--green);font:inherit;font-size:13px;font-weight:650;text-decoration:none;cursor:pointer}.pgd .btndanger{color:#fff;background:var(--danger);border-color:var(--danger)}.pgd .btndanger:hover:not(:disabled){background:#921e16}.pgd .btndanger:disabled{opacity:.48;cursor:not-allowed}.pgd :focus-visible{outline:2px solid #397d60;outline-offset:3px}.pgd [hidden]{display:none!important}
+@media(max-width:800px){.pgd{padding:0 12px;margin-top:16px}.pgd .identity{grid-template-columns:repeat(2,minmax(0,1fr))}.pgd .stats{grid-template-columns:repeat(3,minmax(0,1fr))}.pgd .body{padding:15px}.pgd .footer{padding:12px 15px}}
+@media(max-width:520px){.pgd{padding:0 8px}.pgd h1{font-size:22px}.pgd .stats{grid-template-columns:repeat(2,minmax(0,1fr))}.pgd .fields,.pgd .options{grid-template-columns:1fr}.pgd .footer .actions{width:100%;margin:0}.pgd .footer .btndanger{flex:1}}
+/* Final confirmation dialog */
+.pgd .delete-modal{width:min(460px,calc(100% - 32px));max-height:calc(100% - 32px);padding:0;margin:auto;border:1px solid var(--line);border-radius:14px;background:#fff;color:var(--ink);box-shadow:0 22px 70px #12291f40;text-align:left;font:inherit;overflow:auto}
+.pgd .delete-modal::backdrop{background:rgba(16,30,24,.55)}
+.pgd .modal-body{padding:22px}.pgd .modal-icon{display:grid;place-items:center;width:44px;height:44px;border-radius:10px;background:#fceeea;color:var(--danger);margin-bottom:12px}.pgd .modal-icon svg{width:23px;height:23px}.pgd .delete-modal h2{font-size:20px;margin-bottom:8px}.pgd .modal-description{font-size:14px;color:var(--muted);overflow-wrap:anywhere}.pgd .modal-target{padding:10px 12px;margin:14px 0;background:#f6f9f7;border:1px solid var(--line);border-radius:7px;overflow-wrap:anywhere}.pgd .modal-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding:13px 22px;border-top:1px solid var(--line);background:#fafcfb}.pgd .modal-actions .btndanger{flex:0 1 auto}
+</style>
+<div class="pgd">
+  <a class="back" href="{{ url_for('master_data.manage_pgs') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19-7-7 7-7M5 12h14"/></svg>PG Management</a>
+  <section class="panel body" aria-labelledby="pgd-title">
+    <div class="heading"><div class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m5 4v6m4-6v6"/></svg></div><div><h1 id="pgd-title">Delete producer group</h1><p class="muted">Review the records and choose how to remove this PG.</p></div></div>
+    <div class="identity"><div><span>PG name</span><strong>{{ pg_name }}</strong></div><div><span>PG code</span><strong>{{ pg.pg_code or 'Not assigned' }}</strong></div><div><span>District / Block</span><strong>{{ pg.get('District') or '—' }} / {{ pg.get('Block') or '—' }}</strong></div><div><span>Village/Para</span><strong>{{ pg.villages|join(', ') if pg.villages else pg.get('Village','—') }}</strong></div></div>
+  </section>
+  <section class="panel body" aria-labelledby="pgd-impact">
+    <div class="section-head"><h2 id="pgd-impact">Records affected</h2><span class="muted">Current database counts</span></div>
+    <div class="stats"><div class="stat"><strong>{{ plan.counts.get('pg_members',0) }}</strong><span>PG members</span></div><div class="stat"><strong>{{ plan.finance_count }}</strong><span>Financial / business records</span></div><div class="stat"><strong>{{ plan.fees }}</strong><span>Recorded membership fees</span></div><div class="stat"><strong>{{ plan.counts.get('users (unlink only)',0)+plan.counts.get('clfs (unlink only)',0) }}</strong><span>Linked accounts / CLFs (unlink only)</span></div><div class="stat"><strong>{{ plan.files|length }}</strong><span>Attachments</span></div></div>
+    <details><summary>View detailed record counts</summary><table><thead><tr><th>Collection / action</th><th>Records</th></tr></thead><tbody>{% for coll,count in plan.counts|dictsort %}<tr><td>{{ coll }}</td><td>{{ count }}</td></tr>{% endfor %}</tbody></table></details>
+    {% if plan.blockers %}<div class="notice error" role="alert"><strong>Deletion blocked — unresolved dependencies</strong><ul>{% for text in plan.blockers %}<li>{{ text }}</li>{% endfor %}</ul></div>{% endif %}
+  </section>
+  <form method="post" class="panel" id="pgDeleteForm">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="digest" value="{{ plan.digest }}">
+    <div class="body">
+      <h2 id="pgd-mode">Choose deletion type</h2>
+      <div class="options" role="radiogroup" aria-labelledby="pgd-mode">
+        <label class="option"><input type="radio" name="mode" value="preserve" checked><span><strong>Preserve financial records</strong><small></small></span></label>
+        <label class="option danger-option"><input type="radio" name="mode" value="complete"><span><strong>Delete including financial records</strong><small></small></span></label>
+      </div>
+      <div class="fields"><div class="field"><label for="deleteReason">Reason for deletion <span class="required">*</span></label><textarea id="deleteReason" name="reason" required maxlength="1000" rows="3" placeholder="e.g. Duplicate or incorrect PG registration"></textarea></div><div class="field"><label for="pgDeleteConfirmation">Type this phrase to confirm <span class="required">*</span></label><code class="phrase" id="pgDeletePhrase">DELETE {{ pg_name|string|trim }}</code><input type="text" id="pgDeleteConfirmation" name="confirmation" required autocomplete="off" spellcheck="false" aria-describedby="pgDeletePhrase" placeholder="Enter confirmation phrase"></div></div>
+      <label class="check"><input type="checkbox" name="acknowledge" value="yes" required><span>I have reviewed the impact and understand that this PG will be removed from active operations and its login revoked.</span></label>
+    </div>
+    <div class="footer"><span class="muted" id="pgdFooterNote" aria-live="polite">This removes the PG from active operations.</span><div class="actions"><a class="btnsafe" href="{{ url_for('master_data.manage_pgs') }}">Cancel</a><button class="btndanger" id="pgDeleteSubmit" type="submit" {% if plan.blockers %}disabled{% endif %}>Confirm deletion</button></div></div>
+  </form>
+  <dialog class="delete-modal" id="pgDeleteModal" aria-labelledby="pgModalTitle" aria-describedby="pgModalDescription">
+    <div class="modal-body">
+      <div class="modal-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m5 4v6m4-6v6"/></svg></div>
+      <h2 id="pgModalTitle">Confirm deletion</h2>
+      <p class="modal-description" id="pgModalDescription"></p>
+      <div class="modal-target"><span class="muted">Producer group</span><br><strong>{{ pg_name }}</strong></div>
+      <p class="muted">CLF and Cadre accounts, other PGs and master data will remain unaffected.</p>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btnsafe" id="pgModalCancel" autofocus>Cancel</button>
+      <button type="button" class="btndanger" id="pgModalConfirm">Delete PG</button>
+    </div>
+  </dialog>
+</div>
+<script>
+(function(){
+  const form=document.getElementById('pgDeleteForm');
+  const phrase=document.getElementById('pgDeletePhrase');
+  const confirm=document.getElementById('pgDeleteConfirmation');
+  const button=document.getElementById('pgDeleteSubmit');
+  const note=document.getElementById('pgdFooterNote');
+  const pgName={{ pg_name|string|trim|tojson }};
+  const modal=document.getElementById('pgDeleteModal');
+  const modalDescription=document.getElementById('pgModalDescription');
+  const modalConfirm=document.getElementById('pgModalConfirm');
+  const modalCancel=document.getElementById('pgModalCancel');
+  const blocked={{ (plan.blockers|length>0)|tojson }};
+  let submitting=false;
+  let confirmed=false;
+  function update(){
+    const complete=form.elements.mode.value==='complete';
+    phrase.textContent=(complete?'DELETE ALL ':'DELETE ')+pgName;
+    const requiredFields=Array.from(form.querySelectorAll('[required]')).every(el=>el.type==='checkbox'?el.checked:el.value.trim()!==''&&el.validity.valid);
+    button.disabled=submitting||blocked||!requiredFields||confirm.value.trim()!==phrase.textContent;
+    button.textContent=complete?'Permanently delete PG':'Delete PG & archive finances';
+    note.textContent=blocked?'Resolve linked records before deleting.':complete?'All records belonging to this PG will be removed.':'Financial records will be archived.';
+  }
+  form.addEventListener('input',update);form.addEventListener('change',update);
+  form.addEventListener('submit',function(e){
+    update();
+    if(button.disabled || !form.checkValidity()){
+      e.preventDefault();
+      confirmed=false;
+      return;
+    }
+    if(confirmed){
+      confirmed=false;
+      submitting=true;
+      button.disabled=true;
+      button.textContent='Deleting…';
+      modalConfirm.disabled=true;
+      return;
+    }
+    e.preventDefault();
+    const complete=form.elements.mode.value==='complete';
+    modalDescription.textContent=complete
+      ? 'This deletes this PG, its members and PG-owned financial records, including open loans or balances. Other PGs and CLF accounts remain protected. A recovery backup and audit history are retained.'
+      : 'This removes the PG from active operations and revokes its login. Financial records will be preserved in a read-only archive.';
+    modalConfirm.textContent=complete?'Permanently delete':'Delete & archive';
+    if(!modal.open) modal.showModal();
+    modalCancel.focus();
+  });
+  modalCancel.addEventListener('click',()=>modal.close());
+  modalConfirm.addEventListener('click',function(){
+    if(!modal.open || submitting) return;
+    update();
+    if(button.disabled || !form.checkValidity()){
+      modal.close();
+      form.reportValidity();
+      return;
+    }
+    modal.close();
+    confirmed=true;
+    try{form.requestSubmit();}finally{confirmed=false;}
+  });
+  update();
+})();
+</script>
+{% endblock %}

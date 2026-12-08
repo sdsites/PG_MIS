@@ -797,6 +797,17 @@
       </div>
     </div>
 
+    {% if session.get('role') in ['ADMIN','SUPER_ADMIN'] %}
+    <div style="padding:12px 16px;border-bottom:1px solid var(--line2);display:flex;gap:8px;flex-wrap:wrap;align-items:center" aria-label="PG management views">
+      <a class="pgb-btn {{ 'pgb-primary' if deletion_tab=='active' else 'pgb-outline' }}" href="{{ url_for('master_data.manage_pgs') }}">Active PGs · {{ pgs|length }}</a>
+      <a class="pgb-btn {{ 'pgb-primary' if deletion_tab=='archive' else 'pgb-outline' }}" href="{{ url_for('master_data.manage_pgs',tab='archive') }}">Archived · {{ deletion_history|selectattr('mode','equalto','preserve')|list|length }}</a>
+      <a class="pgb-btn {{ 'pgb-primary' if deletion_tab=='history' else 'pgb-outline' }}" href="{{ url_for('master_data.manage_pgs',tab='history') }}">Deletion History · {{ deletion_history|length }}</a>
+    </div>
+    {% endif %}
+    {% if session.get("role") in ["ADMIN","SUPER_ADMIN"] and not deletion_available %}<div class="pgb-create-note" style="margin:12px 16px">PG deletion is disabled on this deployment. Enable only after integration testing.</div>{% endif %}
+    {% if deletion_tab in ['archive','history'] %}
+      {% include '_pg_deletion_history.html' %}
+    {% else %}
     <!-- Create PG -->
     <div class="pgb-section">
       <div class="pgb-workflow-note">
@@ -1017,6 +1028,9 @@
                       <td data-label="Action">
                         <div class="pgb-action-stack">
                           <a class="pgb-open" href="{{ url_for('pg.pg_view', pg_id=pg._id|string) }}">Open</a>
+                          {% if deletion_available %}
+                          <a class="pgb-open" style="color:#b42318;border-color:#efc4c0;display:inline-flex;align-items:center;gap:5px" href="{{ url_for('pg_deletion.delete_pg',pg_id=pg._id|string) }}" title="Review deletion impact" aria-label="Delete {{ pg.display_name }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m5 4v6m4-6v6"/></svg>Delete</a>
+                          {% endif %}
 
                           {% if is_mapped %}
                             <a class="pgb-open" href="{{ url_for('master_data.clf_pg_assignment') }}">Change CLF</a>
@@ -1052,9 +1066,11 @@
       </div>
     </div>
 
+    {% endif %}
   </div>
 </div>
 
+{% if deletion_tab not in ['archive','history'] %}
 <script>
   (function(){
     const $ = id => document.getElementById(id);
@@ -1484,4 +1500,5 @@
   })();
 </script>
 
+{% endif %}
 {% endblock %}
